@@ -138,4 +138,12 @@ class GalleryUtilsTest {
         assertEquals(id1, TrashManager.stableTrashRowId("1797372013221_10_a.jpg", 1797372013221L))
         assertFalse(id1 == id2)
     }
+
+    @Test
+    fun isVideoMimeOrPath_classifiesCameraAndFileManagerInputs() {
+        assertTrue(ExternalMediaResolver.isVideoMimeOrPath("video/mp4", "VID_01.mp4"))
+        assertTrue(ExternalMediaResolver.isVideoMimeOrPath(null, "/sdcard/Movies/clip.mkv"))
+        assertFalse(ExternalMediaResolver.isVideoMimeOrPath("image/jpeg", "IMG_01.jpg"))
+        assertFalse(ExternalMediaResolver.isVideoMimeOrPath(null, "/sdcard/Pictures/1.png"))
+    }
 }

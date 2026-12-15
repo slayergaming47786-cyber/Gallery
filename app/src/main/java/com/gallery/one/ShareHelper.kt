@@ -1,8 +1,10 @@
 package com.gallery.one
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -40,6 +42,14 @@ object ShareHelper {
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+            val clip = ClipData.newRawUri(sharedItems[0].displayName, uris[0])
+            for (i in 1 until uris.size) {
+                clip.addItem(ClipData.Item(uris[i]))
+            }
+            intent.clipData = clip
         }
 
         val chooser = Intent.createChooser(intent, context.getString(R.string.action_share))

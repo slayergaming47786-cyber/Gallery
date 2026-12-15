@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var tvTabPictures: TextView
     private lateinit var ivTabAlbums: ImageView
     private lateinit var tvTabAlbums: TextView
+    private lateinit var tabBin: View
     private lateinit var ivTabBin: ImageView
     private lateinit var tvTabBin: TextView
     private lateinit var ivSelPrimary: ImageView
@@ -58,6 +59,8 @@ class MainActivity : Activity() {
     private lateinit var albumAdapter: AlbumAdapter
 
     private var activeTab = TAB_PICTURES
+    private var isPickMode = false
+    private var pickMimePrefix: String? = null
     private var selectionMode = false
     private val selectedItems = LinkedHashMap<String, MediaItem>()
     private var currentTimeline: List<TimelineEntry> = emptyList()
@@ -79,8 +82,17 @@ class MainActivity : Activity() {
         MediaRepository.retainUiSession()
 
         activeTab = savedInstanceState?.getInt(STATE_ACTIVE_TAB, TAB_PICTURES) ?: TAB_PICTURES
+        val act = intent?.action
+        isPickMode = act == Intent.ACTION_GET_CONTENT || act == Intent.ACTION_PICK
+        pickMimePrefix = resolvePickMimePrefix(intent?.type)
+        if (isPickMode && activeTab == TAB_BIN) {
+            activeTab = TAB_PICTURES
+        }
 
         bindViews()
+        if (isPickMode) {
+            tabBin.visibility = View.GONE
+        }
         UiInsets.applyEdgeToEdge(this, headerBar, bottomContainer, recyclerMain)
         setupRecyclerAndAdapters()
         setupClickListeners()
@@ -159,6 +171,7 @@ class MainActivity : Activity() {
         tvTabPictures = findViewById(R.id.tv_tab_pictures)
         ivTabAlbums = findViewById(R.id.iv_tab_albums)
         tvTabAlbums = findViewById(R.id.tv_tab_albums)
+        tabBin = findViewById(R.id.tab_bin)
         ivTabBin = findViewById(R.id.iv_tab_bin)
         tvTabBin = findViewById(R.id.tv_tab_bin)
         ivSelPrimary = findViewById(R.id.iv_sel_primary)
@@ -174,7 +187,14 @@ class MainActivity : Activity() {
         timelineAdapter = TimelineAdapter(
             cellSizePx = cellSize,
             onTileClick = { tile ->
-                if (selectionMode) {
+                if (isPickMode) {
+                    val data = Intent().apply {
+                        data = tile.item.uri
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    setResult(RESULT_OK, data)
+                    finish()
+                } else if (selectionMode) {
                     toggleSelectItem(tile.item)
                 } else {
                     val bucket = if (activeTab == TAB_BIN) MediaRepository.BUCKET_RECYCLE_BIN else null
@@ -182,6 +202,7 @@ class MainActivity : Activity() {
                 }
             },
             onTileLongClick = { tile ->
+                if (isPickMode) return@TimelineAdapter
                 if (!selectionMode) {
                     enterSelectionMode(tile.item)
                 } else {
@@ -193,7 +214,17 @@ class MainActivity : Activity() {
         albumAdapter = AlbumAdapter(
             coverSizePx = albumCoverSize,
             onAlbumClick = { album ->
-                AlbumDetailActivity.launch(this, album.bucketId, album.name)
+                if (isPickMode) {
+                    AlbumDetailActivity.launchForPick(
+                        this,
+                        album.bucketId,
+                        album.name,
+                        pickMimePrefix,
+                        REQ_PICK_ALBUM
+                    )
+                } else {
+                    AlbumDetailActivity.launch(this, album.bucketId, album.name)
+                }
             }
         )
 
@@ -418,7 +449,7 @@ class MainActivity : Activity() {
                 TAB_PICTURES -> {
                     tvHeaderTitle.setText(R.string.tab_pictures)
                     btnHeaderAction.visibility =
-                        if (currentMediaList.isNotEmpty()) View.VISIBLE else View.GONE
+                        if (!isPickMode && currentMediaList.isNotEmpty()) View.VISIBLE else View.GONE
                     btnHeaderAction.setText(R.string.action_select)
                 }
                 TAB_ALBUMS -> {
@@ -448,7 +479,17 @@ class MainActivity : Activity() {
         val today = getString(R.string.date_today)
         val yesterday = getString(R.string.date_yesterday)
         loadExecutor.execute {
-            val (media, albums, bin) = MediaRepository.loadAll(applicationContext)
+            val (rawMedia, rawAlbums, bin) = MediaRepository.loadAll(applicationContext)
+            val media = when (pickMimePrefix) {
+                "image/" -> rawMedia.filter { !it.isVideo }
+                "video/" -> rawMedia.filter { it.isVideo }
+                else -> rawMedia
+            }
+            val albums = if (pickMimePrefix != null) {
+                MediaRepository.buildAlbums(media)
+            } else {
+                rawAlbums
+            }
             val timeline = DateGrouper.buildTimeline(media, today, yesterday)
             val binTimeline = DateGrouper.buildTimeline(bin, today, yesterday)
             mainHandler.post {
@@ -595,6 +636,12 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            REQ_PICK_ALBUM -> {
+                if (resultCode == RESULT_OK && data != null) {
+                    setResult(RESULT_OK, data)
+                    finish()
+                }
+            }
             PermissionHelper.REQ_MANAGE_ALL_FILES -> {
                 val pending = MediaActionController.pendingItems
                 MediaActionController.clearPending()
@@ -682,10 +729,20 @@ class MainActivity : Activity() {
         mediaObserver = null
     }
 
+    private fun resolvePickMimePrefix(mime: String?): String? {
+        if (mime.isNullOrBlank()) return null
+        return when {
+            mime == "vnd.android.cursor.dir/image" || mime.startsWith("image/", ignoreCase = true) -> "image/"
+            mime == "vnd.android.cursor.dir/video" || mime.startsWith("video/", ignoreCase = true) -> "video/"
+            else -> null
+        }
+    }
+
     companion object {
         private const val TAB_PICTURES = 0
         private const val TAB_ALBUMS = 1
         private const val TAB_BIN = 2
+        private const val REQ_PICK_ALBUM = 4101
         private const val STATE_ACTIVE_TAB = "state_active_tab"
     }
 }

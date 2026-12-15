@@ -345,7 +345,7 @@ object MediaRepository {
         }
     }
 
-    private fun buildAlbums(items: List<MediaItem>): List<AlbumItem> {
+    internal fun buildAlbums(items: List<MediaItem>): List<AlbumItem> {
         if (items.isEmpty()) return emptyList()
         val map = LinkedHashMap<String, MutableList<MediaItem>>()
         for (item in items) {

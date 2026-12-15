@@ -38,6 +38,8 @@ class AlbumDetailActivity : Activity() {
     private lateinit var timelineAdapter: TimelineAdapter
     private var bucketId: String = ""
     private var albumName: String = ""
+    private var isPickMode = false
+    private var pickMimePrefix: String? = null
     private var albumMedia: List<MediaItem> = emptyList()
     private var hadMediaLoaded = false
     private var selectionMode = false
@@ -50,6 +52,8 @@ class AlbumDetailActivity : Activity() {
 
         bucketId = intent.getStringExtra(EXTRA_BUCKET_ID) ?: ""
         albumName = intent.getStringExtra(EXTRA_ALBUM_NAME) ?: ""
+        isPickMode = intent.getBooleanExtra(EXTRA_PICK_MODE, false)
+        pickMimePrefix = intent.getStringExtra(EXTRA_PICK_MIME_PREFIX)
         hadMediaLoaded = savedInstanceState?.getBoolean(STATE_HAD_LOADED, false) ?: false
 
         albumHeader = findViewById(R.id.album_header)
@@ -80,6 +84,9 @@ class AlbumDetailActivity : Activity() {
 
         setupRecycler()
         setupListeners()
+        if (isPickMode) {
+            btnSelect.visibility = View.GONE
+        }
         backToken = UiInsets.registerBackCallback(this) {
             if (selectionMode) {
                 exitSelectionMode()
@@ -132,13 +139,21 @@ class AlbumDetailActivity : Activity() {
         timelineAdapter = TimelineAdapter(
             cellSizePx = cellSize,
             onTileClick = { tile ->
-                if (selectionMode) {
+                if (isPickMode) {
+                    val data = Intent().apply {
+                        data = tile.item.uri
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    setResult(RESULT_OK, data)
+                    finish()
+                } else if (selectionMode) {
                     toggleSelect(tile.item)
                 } else {
                     ViewerActivity.launch(this, bucketId, tile.indexInMediaList)
                 }
             },
             onTileLongClick = { tile ->
+                if (isPickMode) return@TimelineAdapter
                 if (!selectionMode) {
                     selectionMode = true
                     selectedItems.clear()
@@ -262,7 +277,12 @@ class AlbumDetailActivity : Activity() {
             if (forceRepoReload) {
                 MediaRepository.loadAll(applicationContext)
             }
-            val items = MediaRepository.getMediaForBucket(bucketId)
+            val rawItems = MediaRepository.getMediaForBucket(bucketId)
+            val items = when (pickMimePrefix) {
+                "image/" -> rawItems.filter { !it.isVideo }
+                "video/" -> rawItems.filter { it.isVideo }
+                else -> rawItems
+            }
             val timeline = DateGrouper.buildTimeline(items, today, yesterday)
             mainHandler.post {
                 if (!UiInsets.isActivityAlive(this@AlbumDetailActivity)) return@post
@@ -349,6 +369,8 @@ class AlbumDetailActivity : Activity() {
     companion object {
         private const val EXTRA_BUCKET_ID = "extra_bucket_id"
         private const val EXTRA_ALBUM_NAME = "extra_album_name"
+        private const val EXTRA_PICK_MODE = "extra_pick_mode"
+        private const val EXTRA_PICK_MIME_PREFIX = "extra_pick_mime_prefix"
         private const val STATE_HAD_LOADED = "state_had_loaded"
 
         fun launch(context: Context, bucketId: String, albumName: String) {
@@ -357,6 +379,23 @@ class AlbumDetailActivity : Activity() {
                 putExtra(EXTRA_ALBUM_NAME, albumName)
             }
             context.startActivity(intent)
+        }
+
+        fun launchForPick(
+            activity: Activity,
+            bucketId: String,
+            albumName: String,
+            mimePrefix: String?,
+            reqCode: Int
+        ) {
+            val intent = Intent(activity, AlbumDetailActivity::class.java).apply {
+                putExtra(EXTRA_BUCKET_ID, bucketId)
+                putExtra(EXTRA_ALBUM_NAME, albumName)
+                putExtra(EXTRA_PICK_MODE, true)
+                if (mimePrefix != null) putExtra(EXTRA_PICK_MIME_PREFIX, mimePrefix)
+            }
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, reqCode)
         }
     }
 }
