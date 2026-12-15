@@ -16,9 +16,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
-import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -64,6 +61,7 @@ class MainActivity : Activity() {
     private var selectionMode = false
     private val selectedItems = LinkedHashMap<String, MediaItem>()
     private var currentTimeline: List<TimelineEntry> = emptyList()
+    private var currentBinTimeline: List<TimelineEntry> = emptyList()
     private var currentMediaList: List<MediaItem> = emptyList()
     private var currentAlbums: List<AlbumItem> = emptyList()
     private var currentBin: List<MediaItem> = emptyList()
@@ -78,6 +76,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        MediaRepository.retainUiSession()
 
         activeTab = savedInstanceState?.getInt(STATE_ACTIVE_TAB, TAB_PICTURES) ?: TAB_PICTURES
 
@@ -126,11 +125,14 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unregisterBackDispatcher()
         loadExecutor.shutdown()
+        val lastSession = MediaRepository.releaseUiSessionAndCheckClear()
         if (isFinishing) {
             recyclerMain.adapter = null
             recyclerMain.recycledViewPool.clear()
-            ThumbLoader.clearCache()
-            MediaRepository.clearMemoryCache()
+            if (lastSession) {
+                ThumbLoader.clearCache()
+                MediaRepository.clearMemoryCache()
+            }
         }
         super.onDestroy()
     }
@@ -448,12 +450,14 @@ class MainActivity : Activity() {
         loadExecutor.execute {
             val (media, albums, bin) = MediaRepository.loadAll(applicationContext)
             val timeline = DateGrouper.buildTimeline(media, today, yesterday)
+            val binTimeline = DateGrouper.buildTimeline(bin, today, yesterday)
             mainHandler.post {
                 if (!UiInsets.isActivityAlive(this@MainActivity)) return@post
                 currentMediaList = media
                 currentAlbums = albums
                 currentBin = bin
                 currentTimeline = timeline
+                currentBinTimeline = binTimeline
                 pruneSelectionForActiveTab()
                 renderActiveTab()
                 if (selectionMode) {
@@ -539,12 +543,7 @@ class MainActivity : Activity() {
                 } else {
                     layoutEmpty.visibility = View.GONE
                     recyclerMain.visibility = View.VISIBLE
-                    val binTimeline = DateGrouper.buildTimeline(
-                        currentBin,
-                        getString(R.string.date_today),
-                        getString(R.string.date_yesterday)
-                    )
-                    timelineAdapter.submitList(binTimeline)
+                    timelineAdapter.submitList(currentBinTimeline)
                     if (!selectionMode) {
                         tvHeaderSubtitle.text = resources.getQuantityString(
                             R.plurals.items_count,
@@ -638,8 +637,7 @@ class MainActivity : Activity() {
     }
 
     private fun registerBackDispatcher() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        backCallback = Api33BackHelper.register(this) {
+        backCallback = UiInsets.registerBackCallback(this) {
             if (!handleBackNavigation()) {
                 finish()
             }
@@ -647,26 +645,8 @@ class MainActivity : Activity() {
     }
 
     private fun unregisterBackDispatcher() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        Api33BackHelper.unregister(this, backCallback)
+        UiInsets.unregisterBackCallback(this, backCallback)
         backCallback = null
-    }
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private object Api33BackHelper {
-        fun register(activity: Activity, onBack: () -> Unit): Any {
-            val cb = OnBackInvokedCallback { onBack() }
-            activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                cb
-            )
-            return cb
-        }
-
-        fun unregister(activity: Activity, token: Any?) {
-            val cb = token as? OnBackInvokedCallback ?: return
-            activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
-        }
     }
 
     private fun registerMediaObserver() {

@@ -14,6 +14,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.util.concurrent.Executors
@@ -41,6 +42,7 @@ class AlbumDetailActivity : Activity() {
     private var hadMediaLoaded = false
     private var selectionMode = false
     private val selectedItems = LinkedHashMap<String, MediaItem>()
+    private var backToken: Any? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +50,7 @@ class AlbumDetailActivity : Activity() {
 
         bucketId = intent.getStringExtra(EXTRA_BUCKET_ID) ?: ""
         albumName = intent.getStringExtra(EXTRA_ALBUM_NAME) ?: ""
+        hadMediaLoaded = savedInstanceState?.getBoolean(STATE_HAD_LOADED, false) ?: false
 
         albumHeader = findViewById(R.id.album_header)
         btnBack = findViewById(R.id.btn_album_back)
@@ -60,7 +63,13 @@ class AlbumDetailActivity : Activity() {
         ivShare = findViewById(R.id.iv_album_share)
         ivDelete = findViewById(R.id.iv_album_delete)
 
-        UiInsets.applyEdgeToEdge(this, albumHeader, selectionBar, recyclerAlbum)
+        UiInsets.applyEdgeToEdge(
+            activity = this,
+            topView = albumHeader,
+            bottomView = selectionBar,
+            contentView = recyclerAlbum,
+            bottomInsetsOnContentWhenFooterHidden = true
+        )
         tvTitle.text = albumName
 
         val textColor = ContextCompat.getColor(this, R.color.oneui_text)
@@ -71,18 +80,23 @@ class AlbumDetailActivity : Activity() {
 
         setupRecycler()
         setupListeners()
+        backToken = UiInsets.registerBackCallback(this) {
+            if (selectionMode) {
+                exitSelectionMode()
+            } else {
+                finish()
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_HAD_LOADED, hadMediaLoaded)
     }
 
     override fun onResume() {
         super.onResume()
-        if (MediaRepository.cachedMedia.isEmpty()) {
-            reloadAndRefresh()
-        } else {
-            refreshAlbumData()
-            if (hadMediaLoaded && albumMedia.isEmpty() && !isFinishing) {
-                finish()
-            }
-        }
+        loadAlbumDataAsync(forceRepoReload = MediaRepository.cachedMedia.isEmpty())
     }
 
     override fun onTrimMemory(level: Int) {
@@ -94,10 +108,22 @@ class AlbumDetailActivity : Activity() {
     }
 
     override fun onDestroy() {
+        UiInsets.unregisterBackCallback(this, backToken)
+        backToken = null
         recyclerAlbum.adapter = null
         recyclerAlbum.recycledViewPool.clear()
         loadExecutor.shutdown()
         super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (selectionMode) {
+            exitSelectionMode()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     private fun setupRecycler() {
@@ -226,10 +252,31 @@ class AlbumDetailActivity : Activity() {
             tvTitle.text = albumName
         }
         timelineAdapter.setSelectionState(selectionMode, selectedItems.keys)
+        ViewCompat.requestApplyInsets(recyclerAlbum)
     }
 
-    private fun refreshAlbumData() {
-        val items = MediaRepository.getMediaForBucket(bucketId)
+    private fun loadAlbumDataAsync(forceRepoReload: Boolean) {
+        val today = getString(R.string.date_today)
+        val yesterday = getString(R.string.date_yesterday)
+        loadExecutor.execute {
+            if (forceRepoReload) {
+                MediaRepository.loadAll(applicationContext)
+            }
+            val items = MediaRepository.getMediaForBucket(bucketId)
+            val timeline = DateGrouper.buildTimeline(items, today, yesterday)
+            mainHandler.post {
+                if (!UiInsets.isActivityAlive(this@AlbumDetailActivity)) return@post
+                applyLoadedAlbumData(items, timeline)
+                val shouldClose = items.isEmpty() &&
+                    (forceRepoReload || hadMediaLoaded || MediaRepository.cachedMedia.isNotEmpty())
+                if (shouldClose) {
+                    finish()
+                }
+            }
+        }
+    }
+
+    private fun applyLoadedAlbumData(items: List<MediaItem>, timeline: List<TimelineEntry>) {
         albumMedia = items
         if (items.isNotEmpty()) hadMediaLoaded = true
         if (selectionMode) {
@@ -243,25 +290,11 @@ class AlbumDetailActivity : Activity() {
             syncSelectionUi()
         }
         tvCount.text = resources.getQuantityString(R.plurals.items_count, items.size, items.size)
-        val timeline = DateGrouper.buildTimeline(
-            items,
-            getString(R.string.date_today),
-            getString(R.string.date_yesterday)
-        )
         timelineAdapter.submitList(timeline)
     }
 
     private fun reloadAndRefresh() {
-        loadExecutor.execute {
-            MediaRepository.loadAll(applicationContext)
-            mainHandler.post {
-                if (!UiInsets.isActivityAlive(this@AlbumDetailActivity)) return@post
-                refreshAlbumData()
-                if (albumMedia.isEmpty()) {
-                    finish()
-                }
-            }
-        }
+        loadAlbumDataAsync(forceRepoReload = true)
     }
 
     override fun onRequestPermissionsResult(
@@ -316,6 +349,7 @@ class AlbumDetailActivity : Activity() {
     companion object {
         private const val EXTRA_BUCKET_ID = "extra_bucket_id"
         private const val EXTRA_ALBUM_NAME = "extra_album_name"
+        private const val STATE_HAD_LOADED = "state_had_loaded"
 
         fun launch(context: Context, bucketId: String, albumName: String) {
             val intent = Intent(context, AlbumDetailActivity::class.java).apply {

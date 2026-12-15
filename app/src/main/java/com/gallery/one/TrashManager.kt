@@ -171,12 +171,12 @@ object TrashManager {
         synchronized(lock) {
             val records = loadRecords(context)
             val result = ArrayList<MediaItem>(records.size)
-            for ((idx, rec) in records.sortedByDescending { it.trashedAtMs }.withIndex()) {
+            for (rec in records.sortedByDescending { it.trashedAtMs }) {
                 val f = File(rec.trashPath)
                 if (!f.exists()) continue
                 result.add(
                     MediaItem(
-                        id = -(idx.toLong() + 1L),
+                        id = stableTrashRowId(rec.trashId, rec.trashedAtMs),
                         uri = Uri.fromFile(f),
                         path = f.absolutePath,
                         displayName = rec.displayName,
@@ -214,7 +214,12 @@ object TrashManager {
                 val src = File(item.path)
                 if (!src.exists()) continue
 
-                val dst = buildSafeTrashFile(trashDir, now, item.id, item.displayName)
+                var dst = buildSafeTrashFile(trashDir, now, item.id, item.displayName)
+                var suffix = 1
+                while (dst.exists()) {
+                    dst = buildSafeTrashFile(trashDir, now + suffix, item.id, item.displayName)
+                    suffix++
+                }
                 val trashId = dst.name
                 if (!moveFile(src, dst)) continue
 
@@ -337,6 +342,15 @@ object TrashManager {
         val uris = items.filter { it.id > 0L }.map { it.uri }
         if (uris.isEmpty()) return null
         return MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender
+    }
+
+    internal fun stableTrashRowId(trashId: String, trashedAtMs: Long): Long {
+        var h = 1125899906842597L xor trashedAtMs
+        for (i in 0 until trashId.length) {
+            h = 31L * h + trashId[i].code.toLong()
+        }
+        val mag = (h and 0x3FFFFFFFFFFFFFFFL) + 1L
+        return -mag
     }
 
     internal fun buildSafeTrashFile(

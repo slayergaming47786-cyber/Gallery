@@ -5,6 +5,9 @@ import android.graphics.Outline
 import android.os.Build
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -15,7 +18,8 @@ object UiInsets {
         activity: Activity,
         topView: View?,
         bottomView: View?,
-        contentView: View? = null
+        contentView: View? = null,
+        bottomInsetsOnContentWhenFooterHidden: Boolean = false
     ) {
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
         val topL = topView?.paddingLeft ?: 0
@@ -26,6 +30,7 @@ object UiInsets {
         val bottomB = bottomView?.paddingBottom ?: 0
         val contentL = contentView?.paddingLeft ?: 0
         val contentR = contentView?.paddingRight ?: 0
+        val contentB = contentView?.paddingBottom ?: 0
         val root = activity.findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val mask = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -42,15 +47,45 @@ object UiInsets {
                 bottomR + sys.right,
                 bottomB + sys.bottom
             )
+            val footerVisible = bottomView == null || bottomView.visibility == View.VISIBLE
+            val extraContentBottom =
+                if (!footerVisible && bottomInsetsOnContentWhenFooterHidden) sys.bottom else 0
             contentView?.setPadding(
                 contentL + sys.left,
                 contentView.paddingTop,
                 contentR + sys.right,
-                contentView.paddingBottom
+                contentB + extraContentBottom
             )
             insets
         }
         ViewCompat.requestApplyInsets(root)
+    }
+
+    fun registerBackCallback(activity: Activity, onBack: () -> Unit): Any? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        return Api33BackHelper.register(activity, onBack)
+    }
+
+    fun unregisterBackCallback(activity: Activity, token: Any?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        Api33BackHelper.unregister(activity, token)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private object Api33BackHelper {
+        fun register(activity: Activity, onBack: () -> Unit): Any {
+            val cb = OnBackInvokedCallback { onBack() }
+            activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                cb
+            )
+            return cb
+        }
+
+        fun unregister(activity: Activity, token: Any?) {
+            val cb = token as? OnBackInvokedCallback ?: return
+            activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        }
     }
 
     fun isActivityAlive(activity: Activity): Boolean {

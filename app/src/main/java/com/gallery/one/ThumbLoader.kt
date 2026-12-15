@@ -102,11 +102,9 @@ object ThumbLoader {
 
         job.future = thumbExecutor.submit {
             if (job.cancelled.get()) return@submit
-            val bmp = decodeThumb(appContext, item, size, job)
-            if (bmp == null || job.cancelled.get()) {
-                return@submit
-            }
+            val bmp = decodeThumb(appContext, item, size, job) ?: return@submit
             thumbCache.put(key, bmp)
+            if (job.cancelled.get()) return@submit
             mainHandler.post {
                 val currentTag = imageView.getTag(R.id.iv_thumb)
                 if (!job.cancelled.get() && (currentTag === job || currentTag == key)) {
@@ -269,7 +267,8 @@ object ThumbLoader {
 
             opts.inSampleSize = calculateInSampleSize(opts.outWidth, opts.outHeight, reqWidth, reqHeight)
             opts.inJustDecodeBounds = false
-            opts.inPreferredConfig = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+            val useRgb565 = preferRgb565 && opts.outMimeType == "image/jpeg"
+            opts.inPreferredConfig = if (useRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
 
             val raw = BitmapFactory.decodeFile(path, opts) ?: return null
             val orientation = try {
@@ -304,7 +303,8 @@ object ThumbLoader {
 
             opts.inSampleSize = calculateInSampleSize(opts.outWidth, opts.outHeight, reqWidth, reqHeight)
             opts.inJustDecodeBounds = false
-            opts.inPreferredConfig = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+            val useRgb565 = preferRgb565 && opts.outMimeType == "image/jpeg"
+            opts.inPreferredConfig = if (useRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
 
             val raw = resolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, opts)
@@ -374,6 +374,14 @@ object ThumbLoader {
             ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
             ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
             ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(-90f)
+                matrix.postScale(-1f, 1f)
+            }
             else -> return bitmap
         }
         return try {

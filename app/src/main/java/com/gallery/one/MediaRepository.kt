@@ -10,10 +10,14 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 object MediaRepository {
 
     const val BUCKET_RECYCLE_BIN = "__recycle_bin__"
+
+    private val repoLock = Any()
+    private val activeMainInstances = AtomicInteger(0)
 
     @Volatile
     var cachedMedia: List<MediaItem> = emptyList()
@@ -27,10 +31,21 @@ object MediaRepository {
     var cachedBin: List<MediaItem> = emptyList()
         private set
 
+    fun retainUiSession() {
+        activeMainInstances.incrementAndGet()
+    }
+
+    fun releaseUiSessionAndCheckClear(): Boolean {
+        val remaining = activeMainInstances.decrementAndGet().coerceAtLeast(0)
+        return remaining == 0
+    }
+
     fun clearMemoryCache() {
-        cachedMedia = emptyList()
-        cachedAlbums = emptyList()
-        cachedBin = emptyList()
+        synchronized(repoLock) {
+            cachedMedia = emptyList()
+            cachedAlbums = emptyList()
+            cachedBin = emptyList()
+        }
     }
 
     fun getMediaForBucket(bucketId: String?): List<MediaItem> {
@@ -42,20 +57,30 @@ object MediaRepository {
     }
 
     fun loadAll(context: Context): Triple<List<MediaItem>, List<AlbumItem>, List<MediaItem>> {
-        val media = if (PermissionHelper.hasAnyMediaAccess(context)) {
-            queryActiveMedia(context)
-        } else {
-            emptyList()
+        synchronized(repoLock) {
+            val media = if (PermissionHelper.hasAnyMediaAccess(context)) {
+                queryActiveMedia(context)
+            } else {
+                emptyList()
+            }
+            val albums = buildAlbums(media)
+            val bin = loadRecycleBinLocked(context)
+            cachedMedia = media
+            cachedAlbums = albums
+            cachedBin = bin
+            return Triple(media, albums, bin)
         }
-        val albums = buildAlbums(media)
-        val bin = loadRecycleBin(context)
-        cachedMedia = media
-        cachedAlbums = albums
-        cachedBin = bin
-        return Triple(media, albums, bin)
     }
 
     fun loadRecycleBin(context: Context): List<MediaItem> {
+        synchronized(repoLock) {
+            val bin = loadRecycleBinLocked(context)
+            cachedBin = bin
+            return bin
+        }
+    }
+
+    private fun loadRecycleBinLocked(context: Context): List<MediaItem> {
         val direct = TrashManager.listDirectTrashedItems(context)
         val sys = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             PermissionHelper.hasAnyMediaAccess(context)
@@ -68,7 +93,6 @@ object MediaRepository {
         merged.addAll(direct)
         merged.addAll(sys)
         merged.sortByDescending { if (it.trashedAtMs > 0L) it.trashedAtMs else it.dateTakenMs }
-        cachedBin = merged
         return merged
     }
 

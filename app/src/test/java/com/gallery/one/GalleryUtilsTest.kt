@@ -128,4 +128,14 @@ class GalleryUtilsTest {
         assertEquals(1, DateGrouper.daysLeftFromExpiry(now + oneDayMs / 2, now))
         assertEquals(0, DateGrouper.daysLeftFromExpiry(now - 1000L, now))
     }
+
+    @Test
+    fun stableTrashRowId_isAlwaysNegativeDeterministicAndDistinct() {
+        val id1 = TrashManager.stableTrashRowId("1797372013221_10_a.jpg", 1797372013221L)
+        val id2 = TrashManager.stableTrashRowId("1797372013221_11_b.jpg", 1797372013221L)
+        assertTrue(id1 < 0L)
+        assertTrue(id2 < 0L)
+        assertEquals(id1, TrashManager.stableTrashRowId("1797372013221_10_a.jpg", 1797372013221L))
+        assertFalse(id1 == id2)
+    }
 }
