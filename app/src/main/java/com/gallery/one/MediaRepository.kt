@@ -115,8 +115,10 @@ object MediaRepository {
             null
         } ?: return emptyList()
 
-        cursor.use { c ->
-            readCursorRows(c, isSystemTrashed = false, out = items)
+        try {
+            readCursorRows(cursor, isSystemTrashed = false, out = items)
+        } finally {
+            cursor.close()
         }
         return items
     }
@@ -164,8 +166,10 @@ object MediaRepository {
             null
         } ?: return emptyList()
 
-        cursor.use { c ->
-            readCursorRows(c, isSystemTrashed = true, out = items)
+        try {
+            readCursorRows(cursor, isSystemTrashed = true, out = items)
+        } finally {
+            cursor.close()
         }
         return items
     }
