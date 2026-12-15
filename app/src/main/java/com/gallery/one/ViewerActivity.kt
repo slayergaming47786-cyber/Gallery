@@ -339,6 +339,9 @@ class ViewerActivity : Activity() {
     }
 
     private fun setupVideoControlBar() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            seekVideo.splitTrack = false
+        }
         btnVideoMute.setOnClickListener {
             isMuted = !isMuted
             btnVideoMute.setImageResource(

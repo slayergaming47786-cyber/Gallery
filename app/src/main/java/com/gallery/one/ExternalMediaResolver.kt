@@ -44,7 +44,7 @@ object ExternalMediaResolver {
         for (i in library.indices) {
             if (library[i].uri == uri) return i
         }
-        if (uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY) {
+        if (uri.scheme == "content" && uri.authority == MEDIA_AUTHORITY) {
             val parsedId = try {
                 ContentUris.parseId(uri)
             } catch (_: Exception) {
@@ -90,18 +90,23 @@ object ExternalMediaResolver {
 
         if (uri.scheme == "content") {
             try {
-                resolver.query(
+                val c = resolver.query(
                     uri,
                     arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
                     null,
                     null,
                     null
-                )?.use { c ->
-                    if (c.moveToFirst()) {
-                        val idxN = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        val idxS = c.getColumnIndex(OpenableColumns.SIZE)
-                        if (idxN >= 0) c.getString(idxN)?.takeIf { it.isNotBlank() }?.let { displayName = it }
-                        if (idxS >= 0) sizeBytes = c.getLong(idxS).coerceAtLeast(0L)
+                )
+                if (c != null) {
+                    try {
+                        if (c.moveToFirst()) {
+                            val idxN = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val idxS = c.getColumnIndex(OpenableColumns.SIZE)
+                            if (idxN >= 0) c.getString(idxN)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                            if (idxS >= 0) sizeBytes = c.getLong(idxS).coerceAtLeast(0L)
+                        }
+                    } finally {
+                        c.close()
                     }
                 }
             } catch (_: Exception) {
@@ -191,22 +196,27 @@ object ExternalMediaResolver {
         if (uri.scheme == "file") return uri.path ?: ""
         if (uri.scheme != "content") return ""
         return try {
-            context.contentResolver.query(
+            val c = context.contentResolver.query(
                 uri,
                 arrayOf(MediaStore.MediaColumns.DATA),
                 null,
                 null,
                 null
-            )?.use { c ->
+            ) ?: return ""
+            try {
                 if (c.moveToFirst()) {
                     val idx = c.getColumnIndex(MediaStore.MediaColumns.DATA)
                     if (idx >= 0) c.getString(idx) ?: "" else ""
                 } else {
                     ""
                 }
-            } ?: ""
+            } finally {
+                c.close()
+            }
         } catch (_: Exception) {
             ""
         }
     }
+
+    private const val MEDIA_AUTHORITY = "media"
 }

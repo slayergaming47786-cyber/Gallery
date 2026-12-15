@@ -115,7 +115,6 @@
                 android:paddingRight="8dp"
                 android:progress="0"
                 android:progressDrawable="@drawable/seek_progress"
-                android:splitTrack="false"
                 android:thumb="@drawable/seek_thumb" />
 
             <TextView
