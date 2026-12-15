@@ -10,7 +10,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 
 class TimelineAdapter(
-    private val cellSizePx: Int,
+    private var cellSizePx: Int,
     private val onTileClick: (TimelineEntry.MediaTile) -> Unit,
     private val onTileLongClick: (TimelineEntry.MediaTile) -> Unit
 ) : ListAdapter<TimelineEntry, RecyclerView.ViewHolder>(DIFF) {
@@ -20,6 +20,13 @@ class TimelineAdapter(
 
     init {
         setHasStableIds(true)
+    }
+
+    fun updateCellSize(newSizePx: Int) {
+        if (newSizePx > 0 && newSizePx != cellSizePx) {
+            cellSizePx = newSizePx
+            notifyDataSetChanged()
+        }
     }
 
     fun setSelectionState(enabled: Boolean, selected: Set<String>) {
@@ -37,7 +44,7 @@ class TimelineAdapter(
     override fun getItemId(position: Int): Long {
         return when (val entry = getItem(position)) {
             is TimelineEntry.DateHeader -> entry.dayKey xor 0x4000000000000000L
-            is TimelineEntry.MediaTile -> entry.item.uri.toString().hashCode().toLong()
+            is TimelineEntry.MediaTile -> entry.item.id
         }
     }
 
@@ -136,10 +143,15 @@ class TimelineAdapter(
             onLongClick: (TimelineEntry.MediaTile) -> Unit
         ) {
             val item = entry.item
+            if (ivThumb.layoutParams.height != cellSizePx) {
+                ivThumb.layoutParams = ivThumb.layoutParams.apply {
+                    height = cellSizePx
+                }
+            }
             ThumbLoader.bindThumbnail(ivThumb, item, cellSizePx)
 
-            if (item.isTrashed && item.trashedAtMs > 0L) {
-                val days = DateGrouper.daysLeft(item.trashedAtMs)
+            if (item.isTrashed && (item.trashedAtMs > 0L || item.expiresAtMs > 0L)) {
+                val days = DateGrouper.daysLeftForItem(item)
                 tvBadge.text = itemView.context.getString(R.string.days_left_fmt, days)
                 tvBadge.visibility = View.VISIBLE
             } else if (item.isVideo) {

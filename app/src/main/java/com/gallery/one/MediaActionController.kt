@@ -78,15 +78,18 @@ object MediaActionController {
             .setTitle(R.string.confirm_delete_title)
             .setMessage(msg)
             .setPositiveButton(R.string.action_delete) { _, _ ->
+                val appCtx = activity.applicationContext
                 executor.execute {
-                    val moved = TrashManager.moveToDirectTrash(activity.applicationContext, items)
+                    val moved = TrashManager.moveToDirectTrash(appCtx, items)
                     mainHandler.post {
                         Toast.makeText(
-                            activity,
+                            appCtx,
                             if (moved > 0) R.string.toast_moved_bin else R.string.toast_action_failed,
                             Toast.LENGTH_SHORT
                         ).show()
-                        onDone()
+                        if (UiInsets.isActivityAlive(activity)) {
+                            onDone()
+                        }
                     }
                 }
             }
@@ -116,12 +119,14 @@ object MediaActionController {
         val system = items.filter { it.isSystemTrashed }
 
         if (direct.isNotEmpty()) {
+            val appCtx = activity.applicationContext
             executor.execute {
-                val restored = TrashManager.restoreFromDirectTrash(activity.applicationContext, direct)
+                val restored = TrashManager.restoreFromDirectTrash(appCtx, direct)
                 mainHandler.post {
                     if (restored > 0) {
-                        Toast.makeText(activity, R.string.toast_restored, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(appCtx, R.string.toast_restored, Toast.LENGTH_SHORT).show()
                     }
+                    if (!UiInsets.isActivityAlive(activity)) return@post
                     if (system.isNotEmpty()) {
                         launchSystemTrash(activity, system, trash = false)
                     } else {
@@ -129,7 +134,7 @@ object MediaActionController {
                     }
                 }
             }
-        } else if (system.isNotEmpty()) {
+        } else if (system.isNotEmpty() && UiInsets.isActivityAlive(activity)) {
             launchSystemTrash(activity, system, trash = false)
         }
     }
@@ -149,19 +154,22 @@ object MediaActionController {
                 val direct = items.filter { !it.isSystemTrashed }
                 val system = items.filter { it.isSystemTrashed }
                 if (direct.isNotEmpty()) {
+                    val appCtx = activity.applicationContext
                     executor.execute {
-                        TrashManager.deletePermanentlyDirect(activity.applicationContext, direct)
+                        TrashManager.deletePermanentlyDirect(appCtx, direct)
                         mainHandler.post {
                             if (system.isEmpty()) {
-                                Toast.makeText(activity, R.string.toast_deleted, Toast.LENGTH_SHORT)
+                                Toast.makeText(appCtx, R.string.toast_deleted, Toast.LENGTH_SHORT)
                                     .show()
-                                onDone()
-                            } else {
+                                if (UiInsets.isActivityAlive(activity)) {
+                                    onDone()
+                                }
+                            } else if (UiInsets.isActivityAlive(activity)) {
                                 launchSystemDelete(activity, system)
                             }
                         }
                     }
-                } else if (system.isNotEmpty()) {
+                } else if (system.isNotEmpty() && UiInsets.isActivityAlive(activity)) {
                     launchSystemDelete(activity, system)
                 }
             }

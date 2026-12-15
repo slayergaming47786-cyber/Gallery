@@ -20,7 +20,8 @@ data class MediaItem(
     val trashedAtMs: Long = 0L,
     val originalPath: String = "",
     val trashId: String = "",
-    val isSystemTrashed: Boolean = false
+    val isSystemTrashed: Boolean = false,
+    val expiresAtMs: Long = 0L
 )
 
 data class AlbumItem(

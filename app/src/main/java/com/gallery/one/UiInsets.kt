@@ -11,28 +11,55 @@ import androidx.core.view.WindowInsetsCompat
 
 object UiInsets {
 
-    fun applyEdgeToEdge(activity: Activity, topView: View?, bottomView: View?) {
+    fun applyEdgeToEdge(
+        activity: Activity,
+        topView: View?,
+        bottomView: View?,
+        contentView: View? = null
+    ) {
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
-        val topBase = topView?.paddingTop ?: 0
-        val bottomBase = bottomView?.paddingBottom ?: 0
+        val topL = topView?.paddingLeft ?: 0
+        val topT = topView?.paddingTop ?: 0
+        val topR = topView?.paddingRight ?: 0
+        val bottomL = bottomView?.paddingLeft ?: 0
+        val bottomR = bottomView?.paddingRight ?: 0
+        val bottomB = bottomView?.paddingBottom ?: 0
+        val contentL = contentView?.paddingLeft ?: 0
+        val contentR = contentView?.paddingRight ?: 0
         val root = activity.findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val mask = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            val sys = insets.getInsets(mask)
             topView?.setPadding(
-                topView.paddingLeft,
-                topBase + sys.top,
-                topView.paddingRight,
+                topL + sys.left,
+                topT + sys.top,
+                topR + sys.right,
                 topView.paddingBottom
             )
             bottomView?.setPadding(
-                bottomView.paddingLeft,
+                bottomL + sys.left,
                 bottomView.paddingTop,
-                bottomView.paddingRight,
-                bottomBase + sys.bottom
+                bottomR + sys.right,
+                bottomB + sys.bottom
+            )
+            contentView?.setPadding(
+                contentL + sys.left,
+                contentView.paddingTop,
+                contentR + sys.right,
+                contentView.paddingBottom
             )
             insets
         }
         ViewCompat.requestApplyInsets(root)
+    }
+
+    fun isActivityAlive(activity: Activity): Boolean {
+        if (activity.isFinishing) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+            !activity.isDestroyed
+        } else {
+            true
+        }
     }
 
     fun clipRounded(view: View, radiusDp: Float) {

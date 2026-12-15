@@ -10,7 +10,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 
 class AlbumAdapter(
-    private val coverSizePx: Int,
+    private var coverSizePx: Int,
     private val onAlbumClick: (AlbumItem) -> Unit
 ) : ListAdapter<AlbumItem, AlbumAdapter.AlbumVH>(DIFF) {
 
@@ -18,8 +18,17 @@ class AlbumAdapter(
         setHasStableIds(true)
     }
 
-    override fun getItemId(position: Int): Long =
-        getItem(position).bucketId.hashCode().toLong()
+    fun updateCoverSize(newSizePx: Int) {
+        if (newSizePx > 0 && newSizePx != coverSizePx) {
+            coverSizePx = newSizePx
+            notifyDataSetChanged()
+        }
+    }
+
+    override fun getItemId(position: Int): Long {
+        val bid = getItem(position).bucketId
+        return bid.toLongOrNull() ?: bid.hashCode().toLong()
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AlbumVH {
         val view = LayoutInflater.from(parent.context)
@@ -50,6 +59,11 @@ class AlbumAdapter(
         }
 
         fun bind(album: AlbumItem, coverSizePx: Int, onClick: (AlbumItem) -> Unit) {
+            if (ivCover.layoutParams.height != coverSizePx) {
+                ivCover.layoutParams = ivCover.layoutParams.apply {
+                    height = coverSizePx
+                }
+            }
             tvName.text = album.name
             tvCount.text = itemView.resources.getQuantityString(
                 R.plurals.items_count,

@@ -77,4 +77,55 @@ class GalleryUtilsTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun calculateInSampleSize_capsTallLongScreenshotsUnderTextureLimit() {
+        val sample = ThumbLoader.calculateInSampleSize(
+            width = 1080,
+            height = 10000,
+            reqWidth = 1440,
+            reqHeight = 1440,
+            maxTextureSide = 3840
+        )
+        assertTrue(sample >= 4)
+        assertTrue(10000 / sample <= 3840)
+
+        val thumbSample = ThumbLoader.calculateInSampleSize(
+            width = 4000,
+            height = 3000,
+            reqWidth = 360,
+            reqHeight = 360,
+            maxTextureSide = 3840
+        )
+        assertTrue(thumbSample >= 4)
+    }
+
+    @Test
+    fun safeTrashFile_and_uniqueRestoreTarget_avoidCollisionsAndLengthLimit() {
+        val root = File(System.getProperty("java.io.tmpdir"), "gallery_trash_${System.nanoTime()}")
+        root.mkdirs()
+        try {
+            val longName = "a".repeat(220) + ".jpg"
+            val trashFile = TrashManager.buildSafeTrashFile(root, 1797000000000L, 42L, longName)
+            assertTrue(trashFile.name.length <= 120)
+            assertTrue(trashFile.name.endsWith(".jpg"))
+
+            val orig = File(root, "photo.jpg").apply { writeText("1") }
+            val r1 = File(root, "photo_restored.jpg").apply { writeText("2") }
+            assertTrue(orig.exists() && r1.exists())
+            val nextTarget = TrashManager.uniqueRestoreTarget(orig.absolutePath)
+            assertEquals("photo_restored_2.jpg", nextTarget.name)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun daysLeftFromExpiry_handlesSystemTrashExpiry() {
+        val now = 1_700_000_000_000L
+        val oneDayMs = 24L * 60L * 60L * 1000L
+        assertEquals(30, DateGrouper.daysLeftFromExpiry(now + 30 * oneDayMs, now))
+        assertEquals(1, DateGrouper.daysLeftFromExpiry(now + oneDayMs / 2, now))
+        assertEquals(0, DateGrouper.daysLeftFromExpiry(now - 1000L, now))
+    }
 }

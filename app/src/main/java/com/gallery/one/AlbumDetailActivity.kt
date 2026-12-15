@@ -27,6 +27,7 @@ class AlbumDetailActivity : Activity() {
     private lateinit var btnBack: ImageView
     private lateinit var tvTitle: TextView
     private lateinit var tvCount: TextView
+    private lateinit var btnSelectAll: TextView
     private lateinit var btnSelect: TextView
     private lateinit var recyclerAlbum: RecyclerView
     private lateinit var selectionBar: View
@@ -52,13 +53,14 @@ class AlbumDetailActivity : Activity() {
         btnBack = findViewById(R.id.btn_album_back)
         tvTitle = findViewById(R.id.tv_album_title)
         tvCount = findViewById(R.id.tv_album_count)
+        btnSelectAll = findViewById(R.id.btn_album_select_all)
         btnSelect = findViewById(R.id.btn_album_select)
         recyclerAlbum = findViewById(R.id.recycler_album)
         selectionBar = findViewById(R.id.album_selection_bar)
         ivShare = findViewById(R.id.iv_album_share)
         ivDelete = findViewById(R.id.iv_album_delete)
 
-        UiInsets.applyEdgeToEdge(this, albumHeader, selectionBar)
+        UiInsets.applyEdgeToEdge(this, albumHeader, selectionBar, recyclerAlbum)
         tvTitle.text = albumName
 
         val textColor = ContextCompat.getColor(this, R.color.oneui_text)
@@ -100,7 +102,7 @@ class AlbumDetailActivity : Activity() {
 
     private fun setupRecycler() {
         val cols = gridColumns()
-        val cellSize = (resources.displayMetrics.widthPixels / cols).coerceAtLeast(100)
+        val cellSize = computeCellSizePx(cols)
         timelineAdapter = TimelineAdapter(
             cellSizePx = cellSize,
             onTileClick = { tile ->
@@ -125,11 +127,15 @@ class AlbumDetailActivity : Activity() {
         applyGridLayout()
     }
 
+    private fun computeCellSizePx(cols: Int): Int =
+        (resources.displayMetrics.widthPixels / cols).coerceAtLeast(100)
+
     private fun gridColumns(): Int =
         if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 5 else 3
 
     private fun applyGridLayout() {
         val cols = gridColumns()
+        timelineAdapter.updateCellSize(computeCellSizePx(cols))
         val glm = GridLayoutManager(this, cols)
         glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
             override fun getSpanSize(position: Int): Int {
@@ -153,6 +159,18 @@ class AlbumDetailActivity : Activity() {
 
     private fun setupListeners() {
         btnBack.setOnClickListener { finish() }
+
+        btnSelectAll.setOnClickListener {
+            if (selectedItems.size == albumMedia.size && albumMedia.isNotEmpty()) {
+                selectedItems.clear()
+            } else {
+                selectedItems.clear()
+                for (m in albumMedia) {
+                    selectedItems[m.uri.toString()] = m
+                }
+            }
+            syncSelectionUi()
+        }
 
         btnSelect.setOnClickListener {
             if (selectionMode) {
@@ -198,10 +216,12 @@ class AlbumDetailActivity : Activity() {
     private fun syncSelectionUi() {
         if (selectionMode) {
             selectionBar.visibility = View.VISIBLE
+            btnSelectAll.visibility = View.VISIBLE
             btnSelect.setText(R.string.action_cancel)
             tvTitle.text = getString(R.string.selected_count_fmt, selectedItems.size)
         } else {
             selectionBar.visibility = View.GONE
+            btnSelectAll.visibility = View.GONE
             btnSelect.setText(R.string.action_select)
             tvTitle.text = albumName
         }
@@ -212,6 +232,16 @@ class AlbumDetailActivity : Activity() {
         val items = MediaRepository.getMediaForBucket(bucketId)
         albumMedia = items
         if (items.isNotEmpty()) hadMediaLoaded = true
+        if (selectionMode) {
+            if (items.isEmpty()) {
+                selectionMode = false
+                selectedItems.clear()
+            } else {
+                val valid = items.mapTo(HashSet(items.size)) { it.uri.toString() }
+                selectedItems.keys.retainAll(valid)
+            }
+            syncSelectionUi()
+        }
         tvCount.text = resources.getQuantityString(R.plurals.items_count, items.size, items.size)
         val timeline = DateGrouper.buildTimeline(
             items,
@@ -225,8 +255,9 @@ class AlbumDetailActivity : Activity() {
         loadExecutor.execute {
             MediaRepository.loadAll(applicationContext)
             mainHandler.post {
+                if (!UiInsets.isActivityAlive(this@AlbumDetailActivity)) return@post
                 refreshAlbumData()
-                if (albumMedia.isEmpty() && !isFinishing) {
+                if (albumMedia.isEmpty()) {
                     finish()
                 }
             }

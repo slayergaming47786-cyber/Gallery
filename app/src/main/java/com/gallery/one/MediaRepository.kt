@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import java.io.File
 
 object MediaRepository {
@@ -100,7 +101,9 @@ object MediaRepository {
             MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
         )
         val sortOrder =
-            "COALESCE(${MediaStore.Images.ImageColumns.DATE_TAKEN}, ${MediaStore.MediaColumns.DATE_MODIFIED} * 1000) DESC"
+            "CASE WHEN ${MediaStore.Images.ImageColumns.DATE_TAKEN} > 0 " +
+                "THEN ${MediaStore.Images.ImageColumns.DATE_TAKEN} " +
+                "ELSE ${MediaStore.MediaColumns.DATE_MODIFIED} * 1000 END DESC"
 
         val items = ArrayList<MediaItem>(256)
         val cursor = try {
@@ -120,58 +123,63 @@ object MediaRepository {
         } finally {
             cursor.close()
         }
+        items.sortByDescending { it.dateTakenMs }
         return items
     }
 
-    @Suppress("DEPRECATION")
     private fun querySystemTrashedMedia(context: Context): List<MediaItem> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
-        val collection = MediaStore.Files.getContentUri("external")
-        val projection = arrayOf(
-            MediaStore.Files.FileColumns._ID,
-            MediaStore.Files.FileColumns.MEDIA_TYPE,
-            MediaStore.MediaColumns.DATA,
-            MediaStore.MediaColumns.DISPLAY_NAME,
-            MediaStore.Images.ImageColumns.BUCKET_ID,
-            MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME,
-            MediaStore.Images.ImageColumns.DATE_TAKEN,
-            MediaStore.MediaColumns.DATE_MODIFIED,
-            MediaStore.MediaColumns.SIZE,
-            MediaStore.MediaColumns.WIDTH,
-            MediaStore.MediaColumns.HEIGHT,
-            MediaStore.Video.VideoColumns.DURATION,
-            MediaStore.MediaColumns.MIME_TYPE,
-            MediaStore.MediaColumns.DATE_EXPIRES
-        )
-
-        val args = Bundle().apply {
-            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
-            putString(
-                ContentResolver.QUERY_ARG_SQL_SELECTION,
-                "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
-            )
-            putStringArray(
-                ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
-                arrayOf(
-                    MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
-                    MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
-                )
-            )
-        }
-
         val items = ArrayList<MediaItem>()
-        val cursor = try {
-            context.contentResolver.query(collection, projection, args, null)
-        } catch (_: Exception) {
-            null
-        } ?: return emptyList()
-
+        val cursor = Api30QueryHelper.queryTrashed(context) ?: return emptyList()
         try {
             readCursorRows(cursor, isSystemTrashed = true, out = items)
         } finally {
             cursor.close()
         }
         return items
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private object Api30QueryHelper {
+        @Suppress("DEPRECATION")
+        fun queryTrashed(context: Context): Cursor? {
+            val collection = MediaStore.Files.getContentUri("external")
+            val projection = arrayOf(
+                MediaStore.Files.FileColumns._ID,
+                MediaStore.Files.FileColumns.MEDIA_TYPE,
+                MediaStore.MediaColumns.DATA,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.Images.ImageColumns.BUCKET_ID,
+                MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME,
+                MediaStore.Images.ImageColumns.DATE_TAKEN,
+                MediaStore.MediaColumns.DATE_MODIFIED,
+                MediaStore.MediaColumns.SIZE,
+                MediaStore.MediaColumns.WIDTH,
+                MediaStore.MediaColumns.HEIGHT,
+                MediaStore.Video.VideoColumns.DURATION,
+                MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.DATE_EXPIRES
+            )
+            val args = Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+                putString(
+                    ContentResolver.QUERY_ARG_SQL_SELECTION,
+                    "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
+                )
+                putStringArray(
+                    ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                    arrayOf(
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+                    )
+                )
+            }
+            return try {
+                context.contentResolver.query(collection, projection, args, null)
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -201,6 +209,11 @@ object MediaRepository {
         }
         val idxDuration = c.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
         val idxMime = c.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+        val idxExpires = if (isSystemTrashed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            c.getColumnIndex(MediaStore.MediaColumns.DATE_EXPIRES)
+        } else {
+            -1
+        }
 
         while (c.moveToNext()) {
             val id = if (idxId >= 0) c.getLong(idxId) else continue
@@ -246,6 +259,18 @@ object MediaRepository {
                 if (isVideo) "video/*" else "image/*"
             }
 
+            val expiresSec = if (idxExpires >= 0) c.getLong(idxExpires) else 0L
+            val expiresAtMs = if (expiresSec > 0L) expiresSec * 1000L else 0L
+            val trashedAtMs = if (isSystemTrashed) {
+                if (expiresAtMs > 0L) {
+                    (expiresAtMs - 30L * 24L * 60L * 60L * 1000L).coerceAtLeast(dateModMs)
+                } else {
+                    dateModMs
+                }
+            } else {
+                0L
+            }
+
             out.add(
                 MediaItem(
                     id = id,
@@ -262,8 +287,9 @@ object MediaRepository {
                     mimeType = mime,
                     isVideo = isVideo,
                     isTrashed = isSystemTrashed,
-                    trashedAtMs = if (isSystemTrashed) dateModMs else 0L,
-                    isSystemTrashed = isSystemTrashed
+                    trashedAtMs = trashedAtMs,
+                    isSystemTrashed = isSystemTrashed,
+                    expiresAtMs = expiresAtMs
                 )
             )
         }

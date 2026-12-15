@@ -11,8 +11,8 @@ android {
         applicationId = "com.gallery.one"
         minSdk = 14
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
         multiDexEnabled = false
     }
 

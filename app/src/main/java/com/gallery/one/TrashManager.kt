@@ -214,9 +214,8 @@ object TrashManager {
                 val src = File(item.path)
                 if (!src.exists()) continue
 
-                val safeName = item.displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                val trashId = "${now}_${item.id}_${safeName.take(24)}"
-                val dst = File(trashDir, "${trashId}_${safeName}")
+                val dst = buildSafeTrashFile(trashDir, now, item.id, item.displayName)
+                val trashId = dst.name
                 if (!moveFile(src, dst)) continue
 
                 records.add(
@@ -270,14 +269,8 @@ object TrashManager {
                 val src = File(rec.trashPath)
                 if (!src.exists()) continue
 
-                var dst = File(rec.originalPath)
+                val dst = uniqueRestoreTarget(rec.originalPath)
                 dst.parentFile?.let { if (!it.exists()) it.mkdirs() }
-                if (dst.exists()) {
-                    val name = dst.nameWithoutExtension
-                    val ext = dst.extension
-                    val suffix = if (ext.isNotEmpty()) "_restored.$ext" else "_restored"
-                    dst = File(dst.parentFile, "$name$suffix")
-                }
 
                 if (moveFile(src, dst)) {
                     restoredPaths.add(dst.absolutePath)
@@ -346,7 +339,38 @@ object TrashManager {
         return MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender
     }
 
-    private fun moveFile(src: File, dst: File): Boolean {
+    internal fun buildSafeTrashFile(
+        trashDir: File,
+        nowMs: Long,
+        itemId: Long,
+        displayName: String
+    ): File {
+        val clean = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val base = File(clean)
+        val ext = base.extension.take(10)
+        val stem = base.nameWithoutExtension.take(40).ifEmpty { "media" }
+        val shortName = if (ext.isNotEmpty()) "$stem.$ext" else stem
+        return File(trashDir, "${nowMs}_${itemId}_$shortName")
+    }
+
+    internal fun uniqueRestoreTarget(originalPath: String): File {
+        val primary = File(originalPath)
+        if (!primary.exists()) return primary
+        val parent = primary.parentFile
+        val stem = primary.nameWithoutExtension
+        val ext = primary.extension
+        var counter = 1
+        while (true) {
+            val suffix = if (counter == 1) "_restored" else "_restored_$counter"
+            val name = if (ext.isNotEmpty()) "$stem$suffix.$ext" else "$stem$suffix"
+            val candidate = File(parent, name)
+            if (!candidate.exists()) return candidate
+            counter++
+        }
+    }
+
+    internal fun moveFile(src: File, dst: File): Boolean {
+        val mtime = src.lastModified()
         if (src.renameTo(dst)) return true
         return try {
             FileInputStream(src).use { input ->
@@ -361,7 +385,16 @@ object TrashManager {
                 }
             }
             if (dst.length() == src.length()) {
-                src.delete()
+                if (!src.delete()) {
+                    dst.delete()
+                    return false
+                }
+                if (mtime > 0L) {
+                    try {
+                        dst.setLastModified(mtime)
+                    } catch (_: Exception) {
+                    }
+                }
                 true
             } else {
                 dst.delete()

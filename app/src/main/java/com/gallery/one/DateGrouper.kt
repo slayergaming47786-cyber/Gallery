@@ -22,7 +22,9 @@ object DateGrouper {
         cal.timeInMillis = nowMs
         val currentYear = cal.get(Calendar.YEAR)
         val todayStartMs = dayStartMillis(cal, nowMs)
-        val yesterdayStartMs = todayStartMs - DAY_MS
+        cal.timeInMillis = todayStartMs
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+        val yesterdayStartMs = dayStartMillis(cal, cal.timeInMillis)
 
         val fmtThisYear = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
         val fmtOtherYear = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
@@ -106,5 +108,17 @@ object DateGrouper {
         val elapsed = (nowMs - trashedAtMs).coerceAtLeast(0L)
         val remaining = (SEVEN_DAYS_MS - elapsed).coerceAtLeast(0L)
         return ((remaining + DAY_MS - 1L) / DAY_MS).toInt().coerceIn(0, 7)
+    }
+
+    fun daysLeftFromExpiry(expiresAtMs: Long, nowMs: Long = System.currentTimeMillis()): Int {
+        val remaining = (expiresAtMs - nowMs).coerceAtLeast(0L)
+        return ((remaining + DAY_MS - 1L) / DAY_MS).toInt().coerceIn(0, 365)
+    }
+
+    fun daysLeftForItem(item: MediaItem, nowMs: Long = System.currentTimeMillis()): Int {
+        if (item.isSystemTrashed && item.expiresAtMs > 0L) {
+            return daysLeftFromExpiry(item.expiresAtMs, nowMs)
+        }
+        return daysLeft(item.trashedAtMs, nowMs)
     }
 }

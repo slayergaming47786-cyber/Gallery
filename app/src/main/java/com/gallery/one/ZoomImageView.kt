@@ -28,6 +28,7 @@ class ZoomImageView @JvmOverloads constructor(
     private var viewHeight = 0
 
     private val lastTouch = PointF()
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var isDragging = false
 
     var onSingleTap: (() -> Unit)? = null
@@ -156,22 +157,46 @@ class ZoomImageView @JvmOverloads constructor(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
                 lastTouch.set(event.x, event.y)
                 isDragging = true
                 parent?.requestDisallowInterceptTouchEvent(currentScale > 1.02f)
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
             MotionEvent.ACTION_MOVE -> {
-                if (isDragging && currentScale > 1.02f && !scaleDetector.isInProgress) {
-                    val dx = event.x - lastTouch.x
-                    val dy = event.y - lastTouch.y
+                val ptrIndex = event.findPointerIndex(activePointerId)
+                if (ptrIndex >= 0 && isDragging && currentScale > 1.02f && !scaleDetector.isInProgress) {
+                    val x = event.getX(ptrIndex)
+                    val y = event.getY(ptrIndex)
+                    val dx = x - lastTouch.x
+                    val dy = y - lastTouch.y
                     imgMatrix.postTranslate(dx, dy)
                     constrainTranslation()
                     imageMatrix = imgMatrix
-                    lastTouch.set(event.x, event.y)
+                    lastTouch.set(x, y)
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
             }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val pointerIndex = event.actionIndex
+                val pointerId = event.getPointerId(pointerIndex)
+                if (pointerId == activePointerId) {
+                    val newIndex = if (pointerIndex == 0) 1 else 0
+                    if (newIndex < event.pointerCount) {
+                        activePointerId = event.getPointerId(newIndex)
+                        lastTouch.set(event.getX(newIndex), event.getY(newIndex))
+                    }
+                } else {
+                    val keepIndex = event.findPointerIndex(activePointerId)
+                    if (keepIndex >= 0) {
+                        lastTouch.set(event.getX(keepIndex), event.getY(keepIndex))
+                    }
+                }
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 isDragging = false
                 if (currentScale <= 1.02f) {
                     parent?.requestDisallowInterceptTouchEvent(false)

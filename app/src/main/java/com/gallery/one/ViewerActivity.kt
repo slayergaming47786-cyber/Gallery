@@ -43,15 +43,20 @@ class ViewerActivity : Activity() {
     private var currentPos = 0
     private var controlsVisible = true
     private var activeVideoView: VideoView? = null
+    private var activeVideoPauseCb: (() -> Unit)? = null
+    private var activeVideoStopCb: (() -> Unit)? = null
 
     private lateinit var pagerAdapter: ViewerPagerAdapter
+    private lateinit var snapHelper: PagerSnapHelper
+    private lateinit var viewerLayoutManager: LinearLayoutManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_viewer)
 
         bucketId = intent.getStringExtra(EXTRA_BUCKET_ID)
-        currentPos = intent.getIntExtra(EXTRA_START_POS, 0)
+        currentPos = savedInstanceState?.getInt(STATE_POS)
+            ?: intent.getIntExtra(EXTRA_START_POS, 0)
 
         recyclerViewer = findViewById(R.id.recycler_viewer)
         topBar = findViewById(R.id.viewer_top_bar)
@@ -63,30 +68,61 @@ class ViewerActivity : Activity() {
         tvDelete = findViewById(R.id.tv_viewer_delete)
 
         UiInsets.applyEdgeToEdge(this, topBar, bottomBar)
-
-        mediaList = MediaRepository.getMediaForBucket(bucketId)
-        if (mediaList.isEmpty()) {
-            finish()
-            return
-        }
-        currentPos = currentPos.coerceIn(0, mediaList.size - 1)
-
         setupPager()
         setupActions()
-        updateHeaderForPosition(currentPos)
+
+        val initialList = MediaRepository.getMediaForBucket(bucketId)
+        if (initialList.isNotEmpty()) {
+            bindViewerList(initialList)
+        } else {
+            loadExecutor.execute {
+                MediaRepository.loadAll(applicationContext)
+                val reloaded = MediaRepository.getMediaForBucket(bucketId)
+                mainHandler.post {
+                    if (!UiInsets.isActivityAlive(this@ViewerActivity)) return@post
+                    if (reloaded.isEmpty()) {
+                        finish()
+                    } else {
+                        bindViewerList(reloaded)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_POS, currentPos)
     }
 
     override fun onPause() {
         super.onPause()
-        activeVideoView?.pause()
+        activeVideoPauseCb?.invoke()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        activeVideoStopCb?.invoke()
+        activeVideoView = null
+        activeVideoPauseCb = null
+        activeVideoStopCb = null
     }
 
     override fun onDestroy() {
+        activeVideoStopCb?.invoke()
         activeVideoView?.stopPlayback()
         recyclerViewer.adapter = null
         recyclerViewer.recycledViewPool.clear()
         loadExecutor.shutdown()
         super.onDestroy()
+    }
+
+    private fun bindViewerList(list: List<MediaItem>) {
+        mediaList = list
+        currentPos = currentPos.coerceIn(0, list.size - 1)
+        pagerAdapter.submit(list)
+        recyclerViewer.scrollToPosition(currentPos)
+        updateHeaderForPosition(currentPos)
     }
 
     private fun setupPager() {
@@ -96,45 +132,54 @@ class ViewerActivity : Activity() {
         pagerAdapter = ViewerPagerAdapter(
             maxDimPx = maxDim,
             onToggleChrome = { toggleChrome() },
-            onVideoActivated = { vv ->
+            onVideoActivated = { vv, pauseCb, stopCb ->
                 if (activeVideoView !== vv) {
+                    activeVideoStopCb?.invoke()
                     activeVideoView?.stopPlayback()
                     activeVideoView = vv
                 }
+                activeVideoPauseCb = pauseCb
+                activeVideoStopCb = stopCb
             }
         )
 
-        val llm = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-        recyclerViewer.layoutManager = llm
+        viewerLayoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        recyclerViewer.layoutManager = viewerLayoutManager
         recyclerViewer.setItemViewCacheSize(0)
         recyclerViewer.recycledViewPool.setMaxRecycledViews(0, 1)
         recyclerViewer.adapter = pagerAdapter
-        val snapHelper = PagerSnapHelper()
+        snapHelper = PagerSnapHelper()
         snapHelper.attachToRecyclerView(recyclerViewer)
 
         recyclerViewer.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
-                    val snapView = snapHelper.findSnapView(llm) ?: return
-                    val pos = llm.getPosition(snapView)
-                    if (pos != currentPos && pos in mediaList.indices) {
-                        activeVideoView?.stopPlayback()
-                        activeVideoView = null
-                        currentPos = pos
-                        updateHeaderForPosition(pos)
-                    }
+                    syncCurrentSnapPosition()
                 }
             }
         })
+    }
 
-        pagerAdapter.submit(mediaList)
-        recyclerViewer.scrollToPosition(currentPos)
+    private fun syncCurrentSnapPosition() {
+        if (!::snapHelper.isInitialized || !::viewerLayoutManager.isInitialized) return
+        val snapView = snapHelper.findSnapView(viewerLayoutManager) ?: return
+        val pos = viewerLayoutManager.getPosition(snapView)
+        if (pos != currentPos && pos in mediaList.indices) {
+            activeVideoStopCb?.invoke()
+            activeVideoView?.stopPlayback()
+            activeVideoView = null
+            activeVideoPauseCb = null
+            activeVideoStopCb = null
+            currentPos = pos
+            updateHeaderForPosition(pos)
+        }
     }
 
     private fun setupActions() {
         findViewById<View>(R.id.btn_viewer_back).setOnClickListener { finish() }
 
         findViewById<View>(R.id.btn_viewer_primary).setOnClickListener {
+            syncCurrentSnapPosition()
             val item = currentItem() ?: return@setOnClickListener
             if (item.isTrashed) {
                 MediaActionController.requestRestore(this, listOf(item)) {
@@ -146,11 +191,13 @@ class ViewerActivity : Activity() {
         }
 
         findViewById<View>(R.id.btn_viewer_info).setOnClickListener {
+            syncCurrentSnapPosition()
             val item = currentItem() ?: return@setOnClickListener
             showDetailsDialog(item)
         }
 
         findViewById<View>(R.id.btn_viewer_delete).setOnClickListener {
+            syncCurrentSnapPosition()
             val item = currentItem() ?: return@setOnClickListener
             if (item.isTrashed) {
                 MediaActionController.requestDeleteForever(this, listOf(item)) {
@@ -171,8 +218,8 @@ class ViewerActivity : Activity() {
         val item = if (pos in mediaList.indices) mediaList[pos] else return
         val fmt = SimpleDateFormat("EEE, d MMM yyyy • h:mm a", Locale.getDefault())
         tvDate.text = fmt.format(Date(item.dateTakenMs))
-        tvSub.text = if (item.isTrashed && item.trashedAtMs > 0L) {
-            val days = DateGrouper.daysLeft(item.trashedAtMs)
+        tvSub.text = if (item.isTrashed && (item.trashedAtMs > 0L || item.expiresAtMs > 0L)) {
+            val days = DateGrouper.daysLeftForItem(item)
             "${item.displayName} • ${getString(R.string.days_left_fmt, days)}"
         } else {
             item.displayName
@@ -221,21 +268,21 @@ class ViewerActivity : Activity() {
     }
 
     private fun refreshAfterMutation() {
+        activeVideoStopCb?.invoke()
         activeVideoView?.stopPlayback()
         activeVideoView = null
+        activeVideoPauseCb = null
+        activeVideoStopCb = null
         loadExecutor.execute {
             MediaRepository.loadAll(applicationContext)
             val updated = MediaRepository.getMediaForBucket(bucketId)
             mainHandler.post {
+                if (!UiInsets.isActivityAlive(this@ViewerActivity)) return@post
                 if (updated.isEmpty()) {
                     finish()
                     return@post
                 }
-                mediaList = updated
-                currentPos = currentPos.coerceIn(0, updated.size - 1)
-                pagerAdapter.submit(updated)
-                recyclerViewer.scrollToPosition(currentPos)
-                updateHeaderForPosition(currentPos)
+                bindViewerList(updated)
             }
         }
     }
@@ -285,7 +332,7 @@ class ViewerActivity : Activity() {
     private class ViewerPagerAdapter(
         private val maxDimPx: Int,
         private val onToggleChrome: () -> Unit,
-        private val onVideoActivated: (VideoView) -> Unit
+        private val onVideoActivated: (VideoView, () -> Unit, () -> Unit) -> Unit
     ) : RecyclerView.Adapter<ViewerPagerAdapter.PageVH>() {
 
         private var items: List<MediaItem> = emptyList()
@@ -316,7 +363,7 @@ class ViewerActivity : Activity() {
             view: View,
             private val maxDimPx: Int,
             private val onToggleChrome: () -> Unit,
-            private val onVideoActivated: (VideoView) -> Unit
+            private val onVideoActivated: (VideoView, () -> Unit, () -> Unit) -> Unit
         ) : RecyclerView.ViewHolder(view) {
 
             private val zoomImage: ZoomImageView = view.findViewById(R.id.zoom_image)
@@ -325,40 +372,87 @@ class ViewerActivity : Activity() {
             private val ivPoster: ImageView = view.findViewById(R.id.iv_video_poster)
             private val btnPlay: ImageView = view.findViewById(R.id.btn_video_play)
 
+            private var isPrepared = false
+            private var pausePositionMs = 0
+
             fun bind(item: MediaItem) {
                 recycle()
                 if (item.isVideo) {
                     zoomImage.visibility = View.GONE
                     videoContainer.visibility = View.VISIBLE
+                    videoView.visibility = View.GONE
                     ivPoster.visibility = View.VISIBLE
                     btnPlay.visibility = View.VISIBLE
                     btnPlay.setImageResource(R.drawable.ic_play)
                     ThumbLoader.loadFullImage(ivPoster, item, maxDimPx)
 
+                    val pauseForLifecycle: () -> Unit = {
+                        if (videoView.isPlaying) {
+                            pausePositionMs = videoView.currentPosition
+                            videoView.pause()
+                        }
+                        btnPlay.setImageResource(R.drawable.ic_play)
+                        btnPlay.visibility = View.VISIBLE
+                    }
+
+                    val stopForLifecycle: () -> Unit = {
+                        if (isPrepared) {
+                            pausePositionMs = try {
+                                videoView.currentPosition
+                            } catch (_: Exception) {
+                                pausePositionMs
+                            }
+                        }
+                        isPrepared = false
+                        try {
+                            videoView.stopPlayback()
+                        } catch (_: Exception) {
+                        }
+                        videoView.visibility = View.GONE
+                        ivPoster.visibility = View.VISIBLE
+                        btnPlay.setImageResource(R.drawable.ic_play)
+                        btnPlay.visibility = View.VISIBLE
+                    }
+
                     val startOrToggle = {
                         if (videoView.isPlaying) {
-                            videoView.pause()
-                            btnPlay.setImageResource(R.drawable.ic_play)
-                            btnPlay.visibility = View.VISIBLE
-                        } else {
-                            onVideoActivated(videoView)
+                            pauseForLifecycle()
+                        } else if (isPrepared) {
+                            onVideoActivated(videoView, pauseForLifecycle, stopForLifecycle)
                             ivPoster.visibility = View.GONE
                             btnPlay.visibility = View.GONE
+                            videoView.visibility = View.VISIBLE
+                            videoView.start()
+                        } else {
+                            onVideoActivated(videoView, pauseForLifecycle, stopForLifecycle)
+                            ivPoster.visibility = View.GONE
+                            btnPlay.visibility = View.GONE
+                            videoView.visibility = View.VISIBLE
                             videoView.setVideoURI(item.uri)
                             videoView.setOnPreparedListener { mp ->
                                 mp.isLooping = false
+                                isPrepared = true
+                                if (pausePositionMs > 0) {
+                                    videoView.seekTo(pausePositionMs)
+                                }
                                 videoView.start()
                             }
                             videoView.setOnCompletionListener {
+                                isPrepared = false
+                                pausePositionMs = 0
+                                videoView.visibility = View.GONE
                                 btnPlay.setImageResource(R.drawable.ic_play)
                                 btnPlay.visibility = View.VISIBLE
                                 ivPoster.visibility = View.VISIBLE
                             }
                             videoView.setOnErrorListener { _, _, _ ->
+                                isPrepared = false
+                                pausePositionMs = 0
+                                videoView.visibility = View.GONE
                                 btnPlay.visibility = View.VISIBLE
                                 ivPoster.visibility = View.VISIBLE
                                 Toast.makeText(
-                                    itemView.context,
+                                    itemView.context.applicationContext,
                                     R.string.toast_action_failed,
                                     Toast.LENGTH_SHORT
                                 ).show()
@@ -370,15 +464,14 @@ class ViewerActivity : Activity() {
                     btnPlay.setOnClickListener { startOrToggle() }
                     videoContainer.setOnClickListener {
                         if (videoView.isPlaying) {
-                            videoView.pause()
-                            btnPlay.setImageResource(R.drawable.ic_play)
-                            btnPlay.visibility = View.VISIBLE
+                            pauseForLifecycle()
                         } else {
                             onToggleChrome()
                         }
                     }
                 } else {
                     videoContainer.visibility = View.GONE
+                    videoView.visibility = View.GONE
                     zoomImage.visibility = View.VISIBLE
                     zoomImage.resetZoom()
                     zoomImage.onSingleTap = onToggleChrome
@@ -387,6 +480,8 @@ class ViewerActivity : Activity() {
             }
 
             fun recycle() {
+                isPrepared = false
+                pausePositionMs = 0
                 ThumbLoader.cancelPending(zoomImage)
                 ThumbLoader.cancelPending(ivPoster)
                 recycleImageViewBitmap(zoomImage)
@@ -395,6 +490,7 @@ class ViewerActivity : Activity() {
                     videoView.stopPlayback()
                 } catch (_: Exception) {
                 }
+                videoView.visibility = View.GONE
             }
 
             private fun recycleImageViewBitmap(iv: ImageView) {
@@ -410,6 +506,7 @@ class ViewerActivity : Activity() {
     companion object {
         private const val EXTRA_BUCKET_ID = "extra_bucket_id"
         private const val EXTRA_START_POS = "extra_start_pos"
+        private const val STATE_POS = "state_pos"
 
         fun launch(context: Context, bucketId: String?, startPos: Int) {
             val intent = Intent(context, ViewerActivity::class.java).apply {

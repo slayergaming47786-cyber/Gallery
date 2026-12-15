@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -68,6 +69,7 @@ class MainActivity : Activity() {
     private var currentBin: List<MediaItem> = emptyList()
 
     private var askedInitialPermission = false
+    private var manualPermClickPending = false
     private var mediaObserver: ContentObserver? = null
     private var backCallback: Any? = null
 
@@ -77,8 +79,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        activeTab = savedInstanceState?.getInt(STATE_ACTIVE_TAB, TAB_PICTURES) ?: TAB_PICTURES
+
         bindViews()
-        UiInsets.applyEdgeToEdge(this, headerBar, bottomContainer)
+        UiInsets.applyEdgeToEdge(this, headerBar, bottomContainer, recyclerMain)
         setupRecyclerAndAdapters()
         setupClickListeners()
         registerBackDispatcher()
@@ -88,6 +92,11 @@ class MainActivity : Activity() {
             askedInitialPermission = true
             PermissionHelper.requestMediaRead(this)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_ACTIVE_TAB, activeTab)
     }
 
     override fun onStart() {
@@ -157,11 +166,8 @@ class MainActivity : Activity() {
     }
 
     private fun setupRecyclerAndAdapters() {
-        val dm = resources.displayMetrics
-        val mediaCols = gridColumns()
-        val cellSize = (dm.widthPixels / mediaCols).coerceAtLeast(100)
-        val albumCols = albumColumns()
-        val albumCoverSize = ((dm.widthPixels - (32 * dm.density).toInt()) / albumCols).coerceAtLeast(140)
+        val cellSize = computeCellSizePx(gridColumns())
+        val albumCoverSize = computeAlbumCoverSizePx(albumColumns())
 
         timelineAdapter = TimelineAdapter(
             cellSizePx = cellSize,
@@ -195,6 +201,14 @@ class MainActivity : Activity() {
         applyLayoutManagerForTab()
     }
 
+    private fun computeCellSizePx(cols: Int): Int =
+        (resources.displayMetrics.widthPixels / cols).coerceAtLeast(100)
+
+    private fun computeAlbumCoverSizePx(cols: Int): Int {
+        val dm = resources.displayMetrics
+        return ((dm.widthPixels - (32 * dm.density).toInt()) / cols).coerceAtLeast(140)
+    }
+
     private fun gridColumns(): Int =
         if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 5 else 3
 
@@ -203,12 +217,15 @@ class MainActivity : Activity() {
 
     private fun applyLayoutManagerForTab() {
         if (activeTab == TAB_ALBUMS) {
-            recyclerMain.layoutManager = GridLayoutManager(this, albumColumns())
+            val cols = albumColumns()
+            albumAdapter.updateCoverSize(computeAlbumCoverSizePx(cols))
+            recyclerMain.layoutManager = GridLayoutManager(this, cols)
             if (recyclerMain.adapter !== albumAdapter) {
                 recyclerMain.adapter = albumAdapter
             }
         } else {
             val cols = gridColumns()
+            timelineAdapter.updateCellSize(computeCellSizePx(cols))
             val glm = GridLayoutManager(this, cols)
             glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                 override fun getSpanSize(position: Int): Int {
@@ -256,7 +273,11 @@ class MainActivity : Activity() {
                 MediaActionController.requestDeleteForever(
                     activity = this,
                     items = currentBin,
-                    customMessage = getString(R.string.confirm_empty_bin_msg, currentBin.size),
+                    customMessage = resources.getQuantityString(
+                        R.plurals.confirm_empty_bin_msg,
+                        currentBin.size,
+                        currentBin.size
+                    ),
                     onDone = { reloadMedia() }
                 )
             } else if (activeTab != TAB_ALBUMS) {
@@ -297,7 +318,10 @@ class MainActivity : Activity() {
             }
         }
 
-        btnGrantPerm.setOnClickListener { PermissionHelper.requestMediaRead(this) }
+        btnGrantPerm.setOnClickListener {
+            manualPermClickPending = true
+            PermissionHelper.requestMediaRead(this)
+        }
         btnManageAccess.setOnClickListener { PermissionHelper.requestMediaRead(this) }
     }
 
@@ -425,13 +449,30 @@ class MainActivity : Activity() {
             val (media, albums, bin) = MediaRepository.loadAll(applicationContext)
             val timeline = DateGrouper.buildTimeline(media, today, yesterday)
             mainHandler.post {
+                if (!UiInsets.isActivityAlive(this@MainActivity)) return@post
                 currentMediaList = media
                 currentAlbums = albums
                 currentBin = bin
                 currentTimeline = timeline
+                pruneSelectionForActiveTab()
                 renderActiveTab()
+                if (selectionMode) {
+                    syncSelectionUi()
+                }
             }
         }
+    }
+
+    private fun pruneSelectionForActiveTab() {
+        if (!selectionMode) return
+        val pool = if (activeTab == TAB_BIN) currentBin else currentMediaList
+        if (pool.isEmpty()) {
+            selectionMode = false
+            selectedItems.clear()
+            return
+        }
+        val validKeys = pool.mapTo(HashSet(pool.size)) { it.uri.toString() }
+        selectedItems.keys.retainAll(validKeys)
     }
 
     private fun renderActiveTab() {
@@ -524,6 +565,14 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PermissionHelper.REQ_MEDIA_READ) {
+            val wasManual = manualPermClickPending
+            manualPermClickPending = false
+            if (!PermissionHelper.hasAnyMediaAccess(this) &&
+                wasManual &&
+                !PermissionHelper.shouldShowMediaRationale(this)
+            ) {
+                PermissionHelper.openAppSettings(this)
+            }
             reloadMedia()
         } else if (requestCode == PermissionHelper.REQ_WRITE_LEGACY) {
             val pending = MediaActionController.pendingItems
@@ -590,23 +639,34 @@ class MainActivity : Activity() {
 
     private fun registerBackDispatcher() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val cb = OnBackInvokedCallback {
+        backCallback = Api33BackHelper.register(this) {
             if (!handleBackNavigation()) {
                 finish()
             }
         }
-        backCallback = cb
-        onBackInvokedDispatcher.registerOnBackInvokedCallback(
-            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-            cb
-        )
     }
 
     private fun unregisterBackDispatcher() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val cb = backCallback as? OnBackInvokedCallback ?: return
-        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        Api33BackHelper.unregister(this, backCallback)
         backCallback = null
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private object Api33BackHelper {
+        fun register(activity: Activity, onBack: () -> Unit): Any {
+            val cb = OnBackInvokedCallback { onBack() }
+            activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                cb
+            )
+            return cb
+        }
+
+        fun unregister(activity: Activity, token: Any?) {
+            val cb = token as? OnBackInvokedCallback ?: return
+            activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        }
     }
 
     private fun registerMediaObserver() {
@@ -646,5 +706,6 @@ class MainActivity : Activity() {
         private const val TAB_PICTURES = 0
         private const val TAB_ALBUMS = 1
         private const val TAB_BIN = 2
+        private const val STATE_ACTIVE_TAB = "state_active_tab"
     }
 }

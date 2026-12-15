@@ -50,7 +50,10 @@
     <string name="confirm_delete_msg_many">Move %d items to Recycle Bin? They will be kept for 7 days.</string>
     <string name="confirm_perm_delete_title">Delete permanently?</string>
     <string name="confirm_perm_delete_msg">Selected items will be permanently removed and cannot be recovered.</string>
-    <string name="confirm_empty_bin_msg">Permanently delete all %d items in Recycle Bin?</string>
+    <plurals name="confirm_empty_bin_msg">
+        <item quantity="one">Permanently delete 1 item in Recycle Bin?</item>
+        <item quantity="other">Permanently delete all %d items in Recycle Bin?</item>
+    </plurals>
 
     <string name="toast_moved_bin">Moved to Recycle Bin</string>
     <string name="toast_restored">Restored to Gallery</string>

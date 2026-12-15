@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
 import android.widget.ImageView
+import androidx.annotation.RequiresApi
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.util.concurrent.Future
@@ -182,18 +183,9 @@ object ThumbLoader {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val signal = CancellationSignal()
-                job.signal = signal
-                if (job.cancelled.get()) return null
-                return context.contentResolver.loadThumbnail(
-                    item.uri,
-                    Size(targetSize, targetSize),
-                    signal
-                )
-            } catch (_: Exception) {
-                if (job.cancelled.get()) return null
-            }
+            val loaded = Api29ThumbHelper.loadThumb(context, item.uri, targetSize, job)
+            if (loaded != null) return loaded
+            if (job.cancelled.get()) return null
         }
 
         return if (item.isVideo) {
@@ -288,7 +280,8 @@ object ThumbLoader {
             } catch (_: Exception) {
                 ExifInterface.ORIENTATION_NORMAL
             }
-            applyExifOrientation(raw, orientation)
+            val rotated = applyExifOrientation(raw, orientation)
+            scaleDownIfNeeded(rotated, MAX_BITMAP_SIDE_PX)
         } catch (_: OutOfMemoryError) {
             null
         } catch (_: Exception) {
@@ -327,7 +320,8 @@ object ThumbLoader {
             } catch (_: Exception) {
                 ExifInterface.ORIENTATION_NORMAL
             }
-            applyExifOrientation(raw, orientation)
+            val rotated = applyExifOrientation(raw, orientation)
+            scaleDownIfNeeded(rotated, MAX_BITMAP_SIDE_PX)
         } catch (_: OutOfMemoryError) {
             null
         } catch (_: Exception) {
@@ -335,13 +329,19 @@ object ThumbLoader {
         }
     }
 
-    private fun calculateInSampleSize(
+    private const val MAX_BITMAP_SIDE_PX = 3840
+
+    internal fun calculateInSampleSize(
         width: Int,
         height: Int,
         reqWidth: Int,
-        reqHeight: Int
+        reqHeight: Int,
+        maxTextureSide: Int = MAX_BITMAP_SIDE_PX
     ): Int {
         var inSampleSize = 1
+        while (width / inSampleSize > maxTextureSide || height / inSampleSize > maxTextureSide) {
+            inSampleSize *= 2
+        }
         if (height > reqHeight || width > reqWidth) {
             val halfHeight = height / 2
             val halfWidth = width / 2
@@ -350,6 +350,20 @@ object ThumbLoader {
             }
         }
         return inSampleSize.coerceAtLeast(1)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private object Api29ThumbHelper {
+        fun loadThumb(context: Context, uri: Uri, targetSize: Int, job: PendingJob): Bitmap? {
+            return try {
+                val signal = CancellationSignal()
+                job.signal = signal
+                if (job.cancelled.get()) return null
+                context.contentResolver.loadThumbnail(uri, Size(targetSize, targetSize), signal)
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {

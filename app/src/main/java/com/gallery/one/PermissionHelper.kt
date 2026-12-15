@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
@@ -94,7 +95,7 @@ object PermissionHelper {
 
     fun hasAllFilesAccess(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
+            Api30Perms.isExternalStorageManager()
         } else {
             true
         }
@@ -102,14 +103,46 @@ object PermissionHelper {
 
     fun launchAllFilesAccessSettings(activity: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val intent = try {
-            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                data = Uri.fromParts("package", activity.packageName, null)
-            }
-        } catch (_: Exception) {
-            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+        Api30Perms.launchAllFilesSettings(activity)
+    }
+
+    fun shouldShowMediaRationale(activity: Activity): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-        @Suppress("DEPRECATION")
-        activity.startActivityForResult(intent, REQ_MANAGE_ALL_FILES)
+        return perms.any { ActivityCompat.shouldShowRequestPermissionRationale(activity, it) }
+    }
+
+    fun openAppSettings(activity: Activity) {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", activity.packageName, null)
+        }
+        try {
+            activity.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private object Api30Perms {
+        fun isExternalStorageManager(): Boolean = Environment.isExternalStorageManager()
+
+        fun launchAllFilesSettings(activity: Activity) {
+            val intent = try {
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.fromParts("package", activity.packageName, null)
+                }
+            } catch (_: Exception) {
+                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+            }
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, REQ_MANAGE_ALL_FILES)
+        }
     }
 }
