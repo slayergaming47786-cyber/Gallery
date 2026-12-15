@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -82,13 +83,15 @@ class ViewerActivity : Activity() {
 
     override fun onDestroy() {
         activeVideoView?.stopPlayback()
+        recyclerViewer.adapter = null
+        recyclerViewer.recycledViewPool.clear()
         loadExecutor.shutdown()
         super.onDestroy()
     }
 
     private fun setupPager() {
         val dm = resources.displayMetrics
-        val maxDim = maxOf(dm.widthPixels, dm.heightPixels)
+        val maxDim = maxOf(dm.widthPixels, dm.heightPixels).coerceAtMost(1440)
 
         pagerAdapter = ViewerPagerAdapter(
             maxDimPx = maxDim,
@@ -103,6 +106,8 @@ class ViewerActivity : Activity() {
 
         val llm = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         recyclerViewer.layoutManager = llm
+        recyclerViewer.setItemViewCacheSize(0)
+        recyclerViewer.recycledViewPool.setMaxRecycledViews(0, 1)
         recyclerViewer.adapter = pagerAdapter
         val snapHelper = PagerSnapHelper()
         snapHelper.attachToRecyclerView(recyclerViewer)
@@ -384,11 +389,19 @@ class ViewerActivity : Activity() {
             fun recycle() {
                 ThumbLoader.cancelPending(zoomImage)
                 ThumbLoader.cancelPending(ivPoster)
-                zoomImage.setImageDrawable(null)
-                ivPoster.setImageDrawable(null)
+                recycleImageViewBitmap(zoomImage)
+                recycleImageViewBitmap(ivPoster)
                 try {
                     videoView.stopPlayback()
                 } catch (_: Exception) {
+                }
+            }
+
+            private fun recycleImageViewBitmap(iv: ImageView) {
+                val bmp = (iv.drawable as? BitmapDrawable)?.bitmap
+                iv.setImageDrawable(null)
+                if (bmp != null && !bmp.isRecycled && !ThumbLoader.isInThumbCache(bmp)) {
+                    bmp.recycle()
                 }
             }
         }

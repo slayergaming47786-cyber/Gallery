@@ -106,7 +106,11 @@ class TimelineAdapter(
 
         fun bind(entry: TimelineEntry.DateHeader) {
             tvTitle.text = entry.title
-            tvCount.text = itemView.context.getString(R.string.items_count_fmt, entry.count)
+            tvCount.text = itemView.resources.getQuantityString(
+                R.plurals.items_count,
+                entry.count,
+                entry.count
+            )
         }
     }
 

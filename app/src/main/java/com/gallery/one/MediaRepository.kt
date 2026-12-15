@@ -214,6 +214,9 @@ object MediaRepository {
             val uri: Uri = ContentUris.withAppendedId(baseUri, id)
             val path = if (idxData >= 0) c.getString(idxData) ?: "" else ""
             if (!isSystemTrashed && path.contains("/.GalleryRecycleBin/")) continue
+            val size = if (idxSize >= 0) c.getLong(idxSize) else 0L
+            if (!isSystemTrashed && size <= 0L) continue
+            if (!isSystemTrashed && isFileConfirmedMissing(path)) continue
 
             val name = if (idxName >= 0) {
                 c.getString(idxName) ?: File(path).name
@@ -233,7 +236,7 @@ object MediaRepository {
                 dateModMs > 0L -> dateModMs
                 else -> System.currentTimeMillis()
             }
-            val size = if (idxSize >= 0) c.getLong(idxSize) else 0L
+            val sizeVal = size
             val width = if (idxWidth >= 0) c.getInt(idxWidth) else 0
             val height = if (idxHeight >= 0) c.getInt(idxHeight) else 0
             val duration = if (idxDuration >= 0 && isVideo) c.getLong(idxDuration) else 0L
@@ -252,7 +255,7 @@ object MediaRepository {
                     bucketId = bucketId,
                     bucketName = bucketName,
                     dateTakenMs = effectiveDate,
-                    sizeBytes = size,
+                    sizeBytes = sizeVal,
                     width = width,
                     height = height,
                     durationMs = duration,
@@ -263,6 +266,17 @@ object MediaRepository {
                     isSystemTrashed = isSystemTrashed
                 )
             )
+        }
+    }
+
+    private fun isFileConfirmedMissing(path: String): Boolean {
+        if (path.isEmpty()) return false
+        return try {
+            val f = File(path)
+            val parent = f.parentFile
+            if (parent != null && parent.canRead()) !f.exists() else false
+        } catch (_: Exception) {
+            false
         }
     }
 

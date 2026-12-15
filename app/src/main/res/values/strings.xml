@@ -22,7 +22,14 @@
     <string name="action_info">Details</string>
 
     <string name="selected_count_fmt">%d selected</string>
-    <string name="items_count_fmt">%d items</string>
+    <plurals name="items_count">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="albums_count">
+        <item quantity="one">%d album</item>
+        <item quantity="other">%d albums</item>
+    </plurals>
 
     <string name="perm_title">Allow access to your photos and videos</string>
     <string name="perm_desc">Gallery needs permission only to show your date-wise photos, videos, and screenshots.</string>

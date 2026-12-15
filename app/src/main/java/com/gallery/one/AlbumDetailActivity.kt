@@ -76,6 +76,8 @@ class AlbumDetailActivity : Activity() {
     }
 
     override fun onDestroy() {
+        recyclerAlbum.adapter = null
+        recyclerAlbum.recycledViewPool.clear()
         loadExecutor.shutdown()
         super.onDestroy()
     }
@@ -193,7 +195,7 @@ class AlbumDetailActivity : Activity() {
     private fun refreshAlbumData() {
         val items = MediaRepository.getMediaForBucket(bucketId)
         albumMedia = items
-        tvCount.text = getString(R.string.items_count_fmt, items.size)
+        tvCount.text = resources.getQuantityString(R.plurals.items_count, items.size, items.size)
         val timeline = DateGrouper.buildTimeline(
             items,
             getString(R.string.date_today),

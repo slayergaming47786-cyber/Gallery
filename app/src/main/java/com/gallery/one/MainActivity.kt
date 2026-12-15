@@ -110,6 +110,7 @@ class MainActivity : Activity() {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             ThumbLoader.clearCache()
+            recyclerMain.recycledViewPool.clear()
         }
     }
 
@@ -117,6 +118,8 @@ class MainActivity : Activity() {
         unregisterBackDispatcher()
         loadExecutor.shutdown()
         if (isFinishing) {
+            recyclerMain.adapter = null
+            recyclerMain.recycledViewPool.clear()
             ThumbLoader.clearCache()
             MediaRepository.clearMemoryCache()
         }
@@ -459,7 +462,11 @@ class MainActivity : Activity() {
                     recyclerMain.visibility = View.VISIBLE
                     timelineAdapter.submitList(currentTimeline)
                     if (!selectionMode) {
-                        tvHeaderSubtitle.text = getString(R.string.items_count_fmt, currentMediaList.size)
+                        tvHeaderSubtitle.text = resources.getQuantityString(
+                            R.plurals.items_count,
+                            currentMediaList.size,
+                            currentMediaList.size
+                        )
                         tvHeaderSubtitle.visibility = View.VISIBLE
                     }
                 }
@@ -474,7 +481,11 @@ class MainActivity : Activity() {
                     layoutEmpty.visibility = View.GONE
                     recyclerMain.visibility = View.VISIBLE
                     albumAdapter.submitList(currentAlbums)
-                    tvHeaderSubtitle.text = getString(R.string.items_count_fmt, currentAlbums.size)
+                    tvHeaderSubtitle.text = resources.getQuantityString(
+                        R.plurals.albums_count,
+                        currentAlbums.size,
+                        currentAlbums.size
+                    )
                     tvHeaderSubtitle.visibility = View.VISIBLE
                 }
             }
@@ -494,7 +505,11 @@ class MainActivity : Activity() {
                     )
                     timelineAdapter.submitList(binTimeline)
                     if (!selectionMode) {
-                        tvHeaderSubtitle.text = getString(R.string.items_count_fmt, currentBin.size)
+                        tvHeaderSubtitle.text = resources.getQuantityString(
+                            R.plurals.items_count,
+                            currentBin.size,
+                            currentBin.size
+                        )
                         tvHeaderSubtitle.visibility = View.VISIBLE
                     }
                 }

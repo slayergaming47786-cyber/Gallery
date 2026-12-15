@@ -53,7 +53,7 @@ object ThumbLoader {
 
     private val thumbCache: LruCache<String, Bitmap> by lazy {
         val maxKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt()
-        val cacheKb = (maxKb / 8).coerceIn(2048, 24576) // 2 MB min (Android 4) up to 24 MB cap
+        val cacheKb = (maxKb / 10).coerceIn(2048, 12288) // 2 MB min up to 12 MB cap
         object : LruCache<String, Bitmap>(cacheKb) {
             override fun sizeOf(key: String, value: Bitmap): Int {
                 val bytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
@@ -160,6 +160,11 @@ object ThumbLoader {
 
     fun clearCache() {
         thumbCache.evictAll()
+    }
+
+    fun isInThumbCache(bitmap: Bitmap): Boolean {
+        val snapshot = thumbCache.snapshot()
+        return snapshot.values.any { it === bitmap }
     }
 
     private fun decodeThumb(

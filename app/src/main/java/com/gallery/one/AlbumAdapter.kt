@@ -51,7 +51,11 @@ class AlbumAdapter(
 
         fun bind(album: AlbumItem, coverSizePx: Int, onClick: (AlbumItem) -> Unit) {
             tvName.text = album.name
-            tvCount.text = itemView.context.getString(R.string.items_count_fmt, album.count)
+            tvCount.text = itemView.resources.getQuantityString(
+                R.plurals.items_count,
+                album.count,
+                album.count
+            )
             ThumbLoader.bindThumbnail(ivCover, album.coverItem, coverSizePx)
             itemView.setOnClickListener { onClick(album) }
         }
