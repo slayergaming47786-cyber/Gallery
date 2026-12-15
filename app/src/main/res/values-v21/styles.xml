@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Gallery" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/oneui_bg</item>
+        <item name="android:statusBarColor">@color/oneui_bg</item>
+        <item name="android:navigationBarColor">@color/oneui_nav_bg</item>
+        <item name="android:colorPrimary">@color/oneui_accent</item>
+        <item name="android:colorAccent">@color/oneui_accent</item>
+    </style>
+
+    <style name="Theme.Gallery.Viewer" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+</resources>

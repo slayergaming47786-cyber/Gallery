@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="oneui_bg">#F6F6F8</color>
+    <color name="oneui_surface">#FFFFFF</color>
+    <color name="oneui_card_border">#E8E9ED</color>
+    <color name="oneui_text">#121316</color>
+    <color name="oneui_text_secondary">#686C75</color>
+    <color name="oneui_accent">#F74F6B</color>
+    <color name="oneui_accent_soft">#FFE8EC</color>
+    <color name="oneui_divider">#ECEEF2</color>
+    <color name="oneui_thumb_bg">#E5E7EB</color>
+    <color name="oneui_nav_bg">#FFFFFF</color>
+    <color name="oneui_nav_inactive">#787C86</color>
+    <color name="oneui_scrim">#99000000</color>
+    <color name="oneui_selection_overlay">#44000000</color>
+</resources>

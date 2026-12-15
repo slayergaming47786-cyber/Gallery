@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gallery</string>
+
+    <string name="tab_pictures">Pictures</string>
+    <string name="tab_albums">Albums</string>
+    <string name="tab_bin">Recycle Bin</string>
+
+    <string name="date_today">Today</string>
+    <string name="date_yesterday">Yesterday</string>
+    <string name="days_left_fmt">%dd left</string>
+    <string name="bin_banner">Items in Recycle Bin are automatically deleted after 7 days.</string>
+    <string name="bin_empty_btn">Empty</string>
+
+    <string name="action_select">Select</string>
+    <string name="action_select_all">All</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_share">Share</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_delete_forever">Delete</string>
+    <string name="action_info">Details</string>
+
+    <string name="selected_count_fmt">%d selected</string>
+    <string name="items_count_fmt">%d items</string>
+
+    <string name="perm_title">Allow access to your photos and videos</string>
+    <string name="perm_desc">Gallery needs permission only to show your date-wise photos, videos, and screenshots.</string>
+    <string name="perm_allow">Allow Access</string>
+    <string name="perm_limited_banner">Showing selected photos only. Tap to allow all.</string>
+    <string name="perm_limited_manage">Manage</string>
+
+    <string name="empty_pictures">No photos or videos yet</string>
+    <string name="empty_bin">Recycle Bin is empty</string>
+
+    <string name="trash_perm_title">Enable Instant Recycle Bin</string>
+    <string name="trash_perm_message">To move deleted photos &amp; videos directly to Recycle Bin without extra system popups and auto-delete after 7 days, allow All Files Access.\n\nOr use Android\'s standard Trash prompt instead.</string>
+    <string name="trash_perm_allow_all">Allow All Files Access</string>
+    <string name="trash_perm_use_system">Use System Trash</string>
+
+    <string name="confirm_delete_title">Move to Recycle Bin?</string>
+    <string name="confirm_delete_msg_one">Move 1 item to Recycle Bin? It will be kept for 7 days.</string>
+    <string name="confirm_delete_msg_many">Move %d items to Recycle Bin? They will be kept for 7 days.</string>
+    <string name="confirm_perm_delete_title">Delete permanently?</string>
+    <string name="confirm_perm_delete_msg">Selected items will be permanently removed and cannot be recovered.</string>
+    <string name="confirm_empty_bin_msg">Permanently delete all %d items in Recycle Bin?</string>
+
+    <string name="toast_moved_bin">Moved to Recycle Bin</string>
+    <string name="toast_restored">Restored to Gallery</string>
+    <string name="toast_deleted">Deleted permanently</string>
+    <string name="toast_action_failed">Could not complete action</string>
+
+    <string name="details_title">Details</string>
+    <string name="details_name">Name</string>
+    <string name="details_date">Date</string>
+    <string name="details_size">Size</string>
+    <string name="details_resolution">Resolution</string>
+    <string name="details_duration">Duration</string>
+    <string name="details_path">Path</string>
+</resources>

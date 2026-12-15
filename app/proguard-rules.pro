@@ -1,0 +1,3 @@
+-keep class com.gallery.one.MainActivity { *; }
+-keep class com.gallery.one.AlbumDetailActivity { *; }
+-keep class com.gallery.one.ViewerActivity { *; }
