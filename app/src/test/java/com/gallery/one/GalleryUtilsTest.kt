@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class GalleryUtilsTest {
 
@@ -56,5 +57,24 @@ class GalleryUtilsTest {
         assertNotNull(decoded)
         assertEquals(original, decoded)
         assertNull(TrashManager.decodeRecord("corrupt_line"))
+    }
+
+    @Test
+    fun isFileConfirmedMissing_detectsDeletedFileAndDeletedFolder() {
+        val root = File(System.getProperty("java.io.tmpdir"), "gallery_test_${System.nanoTime()}")
+        root.mkdirs()
+        try {
+            val albumDir = File(root, "AlbumA").apply { mkdirs() }
+            val existing = File(albumDir, "photo.jpg").apply { writeText("ok") }
+            assertFalse(MediaRepository.isFileConfirmedMissing(existing.absolutePath, false))
+
+            existing.delete()
+            assertTrue(MediaRepository.isFileConfirmedMissing(existing.absolutePath, false))
+
+            albumDir.deleteRecursively()
+            assertTrue(MediaRepository.isFileConfirmedMissing(existing.absolutePath, false))
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

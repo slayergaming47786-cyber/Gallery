@@ -269,12 +269,27 @@ object MediaRepository {
         }
     }
 
-    private fun isFileConfirmedMissing(path: String): Boolean {
+    internal fun isFileConfirmedMissing(
+        path: String,
+        assumeDirectFileAccess: Boolean =
+            (Build.VERSION.SDK_INT > 0 && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && PermissionHelper.hasAllFilesAccess())
+    ): Boolean {
         if (path.isEmpty()) return false
         return try {
             val f = File(path)
-            val parent = f.parentFile
-            if (parent != null && parent.canRead()) !f.exists() else false
+            if (f.exists()) return false
+            val parent = f.parentFile ?: return false
+            if (parent.exists() && parent.canRead()) return true
+            if (!parent.exists()) {
+                var ancestor = parent.parentFile
+                while (ancestor != null && !ancestor.exists()) {
+                    ancestor = ancestor.parentFile
+                }
+                if (ancestor != null && ancestor.canRead()) return true
+                if (assumeDirectFileAccess) return true
+            }
+            false
         } catch (_: Exception) {
             false
         }

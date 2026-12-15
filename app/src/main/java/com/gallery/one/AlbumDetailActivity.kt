@@ -37,6 +37,7 @@ class AlbumDetailActivity : Activity() {
     private var bucketId: String = ""
     private var albumName: String = ""
     private var albumMedia: List<MediaItem> = emptyList()
+    private var hadMediaLoaded = false
     private var selectionMode = false
     private val selectedItems = LinkedHashMap<String, MediaItem>()
 
@@ -72,7 +73,22 @@ class AlbumDetailActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        refreshAlbumData()
+        if (MediaRepository.cachedMedia.isEmpty()) {
+            reloadAndRefresh()
+        } else {
+            refreshAlbumData()
+            if (hadMediaLoaded && albumMedia.isEmpty() && !isFinishing) {
+                finish()
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            ThumbLoader.clearCache()
+            recyclerAlbum.recycledViewPool.clear()
+        }
     }
 
     override fun onDestroy() {
@@ -195,6 +211,7 @@ class AlbumDetailActivity : Activity() {
     private fun refreshAlbumData() {
         val items = MediaRepository.getMediaForBucket(bucketId)
         albumMedia = items
+        if (items.isNotEmpty()) hadMediaLoaded = true
         tvCount.text = resources.getQuantityString(R.plurals.items_count, items.size, items.size)
         val timeline = DateGrouper.buildTimeline(
             items,
@@ -207,7 +224,12 @@ class AlbumDetailActivity : Activity() {
     private fun reloadAndRefresh() {
         loadExecutor.execute {
             MediaRepository.loadAll(applicationContext)
-            mainHandler.post { refreshAlbumData() }
+            mainHandler.post {
+                refreshAlbumData()
+                if (albumMedia.isEmpty() && !isFinishing) {
+                    finish()
+                }
+            }
         }
     }
 
